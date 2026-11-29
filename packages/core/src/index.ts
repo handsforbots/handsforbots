@@ -55,6 +55,16 @@ export {
   type ConversationAttributes,
   type Exposure,
 } from './attributes.js'
+export {
+  classifyDeviceTier,
+  matchesDevice,
+  readDeviceCapabilities,
+  selectByDevice,
+  type CapabilityChoice,
+  type DeviceCapabilities,
+  type DeviceRequirement,
+  type DeviceTier,
+} from './capabilities.js'
 export { Conversation } from './conversation.js'
 export { EventBus, type Listener } from './events.js'
 export { createId } from './id.js'

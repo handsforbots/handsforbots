@@ -150,7 +150,7 @@ const smartTurn: EndOfTurn = {
 }
 ```
 
-Provedores de áudio recebem os últimos `turn.audioSeconds` segundos (padrão 8) do mesmo microfone, só de reconhecedores com `capabilities.audio`: `websocketSTT`, `voskSTT` e `voskBrowserSTT`. O Web Speech não expõe o áudio; com `webSpeechSTT`, use um provedor de texto. Meça latência e acerto no seu idioma antes de escolher: os números publicados são dos fornecedores.
+Provedores de áudio recebem os últimos `turn.audioSeconds` segundos (padrão 8) do mesmo microfone, só de reconhecedores com `capabilities.audio`: `websocketSTT`, `whisperSTT` (do `@handsforbots/voice-models`) e `httpSTT` quando configurado com um `vad` (como `sileroVad`). O Web Speech não expõe o áudio; com `webSpeechSTT`, use um provedor de texto. Meça latência e acerto no seu idioma antes de escolher: os números publicados são dos fornecedores.
 
 ### Barge-in
 
@@ -226,7 +226,7 @@ Toda interrupção, backchannel ou eco ignorado e fim de turno é informado em `
 
 - Provedores declaram se o áudio ou o texto saem da página (`remote`). O `webSpeechSTT` conta como remoto: navegadores como o Chrome mandam o áudio para o serviço de fala deles, e no mãos-livres isso é contínuo. Provedores remotos de fim de turno mandam a transcrição para o seu servidor e, de lá, para quem roda o modelo.
 - Dê a um provedor uma finalidade `consent` e ele só é usado enquanto ela está concedida ([Consentimento](./consent.md)); o plugin passa ao próximo reconhecedor, ou ao silêncio. Retirá-la no meio da sessão aborta a escuta na hora (mesmo antes de o reconhecedor terminar de abrir) e descarta o que ele ouviu. Mostrar o aviso e guardar a decisão é do seu app.
-- Reconhecedores que abrem o microfone (`httpSTT`, `websocketSTT`, `voskSTT`, `voskBrowserSTT`) usam cancelamento de eco, supressão de ruído e ganho automático. O Web Speech cuida do próprio microfone; o quanto ele ignora a voz do bot depende do aparelho. O [filtro de eco](#filtro-de-eco) cobre o que passar. Teste com e sem fone.
+- Reconhecedores que abrem o microfone (`httpSTT`, `websocketSTT`, `whisperSTT`) usam `openMicrophone({ deviceId, signal })` com cancelamento de eco, supressão de ruído, ganho automático, seleção exata de dispositivo (`deviceId`) e fechamento imediato das faixas se a permissão resolver depois de um aborto. O `httpSTT` também aceita `deviceId`, `format: 'wav'` (reamostragem via `resampleToWav` com `sampleRate` e `maxDurationSeconds`) e um `vad` plugável (como `sileroVad`) que envia cada segmento de fala como `speech.wav`. O Web Speech cuida do próprio microfone; o quanto ele ignora a voz do bot depende do aparelho. O [filtro de eco](#filtro-de-eco) cobre o que passar. Teste com e sem fone.
 - O Safari no iOS encerra as sessões de reconhecimento sozinho; o mãos-livres as reinicia, mas teste sessões longas em aparelhos reais.
 
 ### Ambientes com ruído

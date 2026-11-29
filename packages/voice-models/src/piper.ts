@@ -1,6 +1,6 @@
 import type { LoadProgress, SpeechAudio, TextToSpeech, TimedWord } from '@handsforbots/voice'
 import { assertSafeModelPath, defaultCache, fetchJson, fetchModel, huggingFace, progressOf, sourceUrl, type ModelCache, type ModelSource } from './fetch.js'
-import { chunkText, concatAudio, float32, int64, loadRuntime, type OnnxRuntime, type OnnxSession, type RuntimeSource } from './onnx.js'
+import { chunkText, concatAudio, createIdleUnloader, float32, int64, loadRuntime, type OnnxRuntime, type OnnxSession, type RuntimeSource } from './onnx.js'
 import type { Phonemizer } from './phonemizer.js'
 import { chunkOffsets, readDurations, wordsFromDurations, WordOwners, type DurationsOption } from './durations.js'
 
@@ -34,6 +34,8 @@ export type PiperOptions = {
   cache?: ModelCache | false
   /** Bytes to download, for progress before the download starts. */
   size?: number
+  /** Release the loaded session after this many milliseconds of inactivity. */
+  idleUnloadMs?: number
   /**
    * Word timings from the phoneme durations, for captions (ADR 0020). Needs a
    * model exported with a durations output; the official Piper voices have
@@ -88,7 +90,20 @@ export function piperTTS(options: PiperOptions): TextToSpeech & { readonly confi
   let loaded: Promise<Loaded> | undefined
   let current: Loaded | undefined
 
+  const unload = async () => {
+    idle.cancel()
+    const pending = loaded
+    loaded = undefined
+    current = undefined
+    if (!pending) return
+    const resolved = await pending.catch(() => undefined)
+    await resolved?.session.release?.()
+  }
+
+  const idle = createIdleUnloader(options.idleUnloadMs, unload)
+
   const load = (onProgress: (progress: LoadProgress) => void = () => {}, signal?: AbortSignal) => {
+    idle.cancel()
     loaded ??= (async () => {
       const progress = progressOf(onProgress, options.size)
       const [ort, config, model] = await Promise.all([
@@ -124,47 +139,53 @@ export function piperTTS(options: PiperOptions): TextToSpeech & { readonly confi
     },
     isSupported: () => typeof WebAssembly === 'object',
     load: async (onProgress, signal) => void (await load(onProgress, signal)),
+    unload,
     async synthesize(text, speakOptions): Promise<SpeechAudio> {
-      const { ort, session, config } = await load()
-      const inference = config.inference ?? {}
-      const lengthScale = (options.lengthScale ?? inference.length_scale ?? 1) / (speakOptions.prosody?.rate ?? 1)
-      const scales = [options.noiseScale ?? inference.noise_scale ?? 0.667, lengthScale, options.noiseW ?? inference.noise_w ?? 0.8]
-      const speaker =
-        typeof options.speaker === 'string'
-          ? config.speaker_id_map && Object.hasOwn(config.speaker_id_map, options.speaker)
-            ? config.speaker_id_map[options.speaker]!
-            : 0
-          : (options.speaker ?? 0)
-      const language = config.espeak?.voice ?? speakOptions.language
-      const parts: Float32Array[] = []
-      const words: TimedWord[] = []
-      const chunks = chunkText(text)
-      const offsets = chunkOffsets(text, chunks)
-      let samples = 0
-      for (const [index, chunk] of chunks.entries()) {
-        if (speakOptions.signal?.aborted) break
-        const owners = new WordOwners()
-        const ids = piperIds(await options.phonemizer.phonemize(chunk, language), config.phoneme_id_map, owners)
-        const feeds: Record<string, ReturnType<typeof int64>> = {
-          input: int64(ort, ids, [1, ids.length]),
-          input_lengths: int64(ort, [ids.length]),
-          scales: float32(ort, scales),
+      idle.begin()
+      try {
+        const { ort, session, config } = await load()
+        const inference = config.inference ?? {}
+        const lengthScale = (options.lengthScale ?? inference.length_scale ?? 1) / (speakOptions.prosody?.rate ?? 1)
+        const scales = [options.noiseScale ?? inference.noise_scale ?? 0.667, lengthScale, options.noiseW ?? inference.noise_w ?? 0.8]
+        const speaker =
+          typeof options.speaker === 'string'
+            ? config.speaker_id_map && Object.hasOwn(config.speaker_id_map, options.speaker)
+              ? config.speaker_id_map[options.speaker]!
+              : 0
+            : (options.speaker ?? 0)
+        const language = config.espeak?.voice ?? speakOptions.language
+        const parts: Float32Array[] = []
+        const words: TimedWord[] = []
+        const chunks = chunkText(text)
+        const offsets = chunkOffsets(text, chunks)
+        let samples = 0
+        for (const [index, chunk] of chunks.entries()) {
+          if (speakOptions.signal?.aborted) break
+          const owners = new WordOwners()
+          const ids = piperIds(await options.phonemizer.phonemize(chunk, language), config.phoneme_id_map, owners)
+          const feeds: Record<string, ReturnType<typeof int64>> = {
+            input: int64(ort, ids, [1, ids.length]),
+            input_lengths: int64(ort, [ids.length]),
+            scales: float32(ort, scales),
+          }
+          if ((config.num_speakers ?? 1) > 1 || session.inputNames.includes('sid')) feeds.sid = int64(ort, [speaker])
+          const out = await session.run(feeds)
+          const audio = (out.output ?? out[session.outputNames[0]!])!.data as Float32Array
+          parts.push(audio)
+          const durations = readDurations(options.durations, session, out, ids.length)
+          if (durations) {
+            const rate = config.audio.sample_rate
+            words.push(
+              ...wordsFromDurations({ text: chunk, offset: offsets[index]!, owners: owners.owners, durations, start: samples / rate, seconds: audio.length / rate }),
+            )
+          }
+          samples += audio.length
         }
-        if ((config.num_speakers ?? 1) > 1 || session.inputNames.includes('sid')) feeds.sid = int64(ort, [speaker])
-        const out = await session.run(feeds)
-        const audio = (out.output ?? out[session.outputNames[0]!])!.data as Float32Array
-        parts.push(audio)
-        const durations = readDurations(options.durations, session, out, ids.length)
-        if (durations) {
-          const rate = config.audio.sample_rate
-          words.push(
-            ...wordsFromDurations({ text: chunk, offset: offsets[index]!, owners: owners.owners, durations, start: samples / rate, seconds: audio.length / rate }),
-          )
-        }
-        samples += audio.length
+        const result: SpeechAudio = { samples: concatAudio(parts), sampleRate: config.audio.sample_rate }
+        return words.length ? { ...result, words } : result
+      } finally {
+        idle.end()
       }
-      const result: SpeechAudio = { samples: concatAudio(parts), sampleRate: config.audio.sample_rate }
-      return words.length ? { ...result, words } : result
     },
   }
 }

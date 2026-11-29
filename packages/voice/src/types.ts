@@ -48,8 +48,41 @@ export type SpeechToText = {
   remote?: boolean
   /** Consent purpose required to use it (ADR 0010); skipped while not granted. */
   consent?: string
+  /** Bytes the provider's model downloads, if known in advance. */
+  size?: number
   isSupported(): boolean | Promise<boolean>
   listen(options: SttListenOptions, handlers: SttHandlers): SttSession | Promise<SttSession>
+  /** Releases loaded models, workers, or audio resources. */
+  unload?(): void | Promise<void>
+}
+
+/** One detected speech segment from a voice activity detector. */
+export type VadSpeechSegment = {
+  samples: Float32Array
+  sampleRate: number
+}
+
+/** Active voice activity detection session fed with microphone Float32 frames. */
+export type VadSession = {
+  push(frame: Float32Array, sampleRate: number): void | Promise<void>
+  flush(): void | Promise<void>
+  reset(): void
+  close(): void | Promise<void>
+}
+
+/** Pluggable voice activity detector (energy, Silero VAD, etc.). */
+export type VoiceActivityDetector = {
+  name: string
+  /** Bytes the model downloads, if known in advance. */
+  size?: number
+  isSupported?(): boolean | Promise<boolean>
+  load?(onProgress: (progress: LoadProgress) => void, signal: AbortSignal): Promise<void>
+  unload?(): void | Promise<void>
+  createSession(handlers: {
+    onSpeechStart?(): void
+    onSpeechEnd(segment: VadSpeechSegment): void
+    onError?(error: Error): void
+  }): VadSession | Promise<VadSession>
 }
 
 /**
@@ -106,6 +139,12 @@ export type SpeechAudio = {
   words?: TimedWord[]
 }
 
+/** Streaming mono audio produced by a synthesizer (`Float32`, `Int16`, or `pcm-s16le` bytes). */
+export type SpeechAudioStream = {
+  sampleRate: number
+  stream: AsyncIterable<Float32Array | Int16Array | Uint8Array>
+}
+
 /** Download progress of a provider's model, in bytes. */
 export type LoadProgress = {
   loaded: number
@@ -130,6 +169,8 @@ export type TextToSpeech = {
   speak?(text: string, options: SpeakOptions): Promise<void>
   /** Returns the audio without playing it. Preferred over `speak` when Web Audio is available. */
   synthesize?(text: string, options: SpeakOptions): Promise<SpeechAudio>
+  /** Streams audio chunks as they are synthesized (PCM16 or Float32). */
+  synthesizeStream?(text: string, options: SpeakOptions): Promise<SpeechAudioStream>
   /** Stops what `speak` is playing. */
   cancel?(): void
   /**
@@ -143,6 +184,8 @@ export type TextToSpeech = {
    * (`load.whileLoading`). Without it, the provider is ready once supported.
    */
   load?(onProgress: (progress: LoadProgress) => void, signal: AbortSignal): Promise<void>
+  /** Releases loaded models or workers; the provider can be loaded again on next use. */
+  unload?(): void | Promise<void>
   /** Bytes `load` downloads, if known in advance (for the UI). */
   size?: number
   /** Prosody it applies itself; the player does the rest it can (pitch, volume). */
@@ -172,6 +215,8 @@ export type WordAligner = {
   load?(onProgress: (progress: LoadProgress) => void, signal: AbortSignal): Promise<void>
   /** Units heard in `audio`, times in seconds of the audio; none or `undefined` when it heard nothing. */
   align(audio: SpeechAudio, text: string, options: { language: string; signal: AbortSignal }): Promise<TimedWord[] | undefined>
+  /** Releases loaded models or workers. */
+  unload?(): void | Promise<void>
   size?: number
 }
 
@@ -219,6 +264,11 @@ export type PlayOptions = {
   onStart?(clock: () => number): void
 }
 
+export type PlayStreamOptions = Omit<PlayOptions, 'effects'> & {
+  effects?: SpeechEffects
+  sampleRate: number
+}
+
 /** Plays synthesized speech. `webAudioPlayer()` is the default. */
 export type AudioPlayer = {
   isSupported(): boolean
@@ -226,6 +276,8 @@ export type AudioPlayer = {
   unlock(): void
   /** Resolves when the speech ends or `signal` aborts; effect tails keep sounding after it. */
   play(audio: SpeechAudio, options: PlayOptions): Promise<void>
+  /** Plays a stream of mono PCM/Float32 chunks back-to-back as they arrive. */
+  playStream?(stream: AsyncIterable<Float32Array | Int16Array | Uint8Array>, options: PlayStreamOptions): Promise<void>
   /** Stops everything, tails included. */
   stop(): void
 }

@@ -1,4 +1,5 @@
 import type { LoadProgress, ProsodySupport, SpeechAudio, TextToSpeech } from '@handsforbots/voice'
+import { createIdleUnloader } from './onnx.js'
 
 /** What a transformers.js `text-to-speech` pipeline returns. */
 export type TtsPipelineOutput = { audio: Float32Array; sampling_rate: number }
@@ -37,12 +38,27 @@ export type TransformersTTSOptions = {
   prosody?: ProsodySupport
   size?: number
   remote?: boolean
+  /** Dispose the loaded pipeline after this many milliseconds of inactivity. */
+  idleUnloadMs?: number
 }
 
 /** Any transformers.js text-to-speech pipeline (MMS, SpeechT5, VITS, Supertonic…) as a provider. */
 export function transformersTTS(options: TransformersTTSOptions): TextToSpeech {
   let loaded: Promise<TtsPipeline> | undefined
+
+  const unload = async () => {
+    idle.cancel()
+    const pending = loaded
+    loaded = undefined
+    if (!pending) return
+    const pipe = await pending.catch(() => undefined)
+    await (pipe as { dispose?: () => void | Promise<void> } | undefined)?.dispose?.()
+  }
+
+  const idle = createIdleUnloader(options.idleUnloadMs, unload)
+
   const load = (onProgress: (progress: LoadProgress) => void = () => {}) => {
+    idle.cancel()
     loaded ??= options.pipeline(onProgress).catch((error) => {
       loaded = undefined
       throw error
@@ -56,14 +72,20 @@ export function transformersTTS(options: TransformersTTSOptions): TextToSpeech {
     prosody: options.prosody,
     isSupported: () => typeof WebAssembly === 'object',
     load: async (onProgress) => void (await load(onProgress)),
+    unload,
     async synthesize(text, speakOptions): Promise<SpeechAudio> {
-      const run = await load()
-      const call =
-        typeof options.call === 'function' ? options.call({ voice: speakOptions.voice, rate: speakOptions.prosody?.rate }) : options.call
-      const result = await run(text, call)
-      const first = Array.isArray(result) ? result[0] : result
-      if (!first) throw new Error(`${options.name}: the pipeline returned no audio`)
-      return { samples: first.audio, sampleRate: first.sampling_rate }
+      idle.begin()
+      try {
+        const run = await load()
+        const call =
+          typeof options.call === 'function' ? options.call({ voice: speakOptions.voice, rate: speakOptions.prosody?.rate }) : options.call
+        const result = await run(text, call)
+        const first = Array.isArray(result) ? result[0] : result
+        if (!first) throw new Error(`${options.name}: the pipeline returned no audio`)
+        return { samples: first.audio, sampleRate: first.sampling_rate }
+      } finally {
+        idle.end()
+      }
     },
   }
 }

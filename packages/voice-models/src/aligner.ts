@@ -1,4 +1,5 @@
 import type { LoadProgress, SpeechAudio, TimedWord, WordAligner } from '@handsforbots/voice'
+import { createIdleUnloader } from './onnx.js'
 
 /** A word of a transformers.js `automatic-speech-recognition` result with `return_timestamps: 'word'`. */
 export type AsrWordChunk = { text: string; timestamp: readonly (number | null | undefined)[] }
@@ -25,6 +26,8 @@ export type WhisperAlignerOptions = {
   /** Options for every call (`num_beams`, `chunk_length_s`…). */
   call?: Record<string, unknown>
   size?: number
+  /** Dispose the loaded pipeline after this many milliseconds of inactivity. */
+  idleUnloadMs?: number
 }
 
 /** Whisper's input rate. */
@@ -70,7 +73,20 @@ export function asrWords(output: AsrOutput | AsrOutput[]): TimedWord[] {
  */
 export function whisperAligner(options: WhisperAlignerOptions): WordAligner {
   let loaded: Promise<AsrPipeline> | undefined
+
+  const unload = async () => {
+    idle.cancel()
+    const pending = loaded
+    loaded = undefined
+    if (!pending) return
+    const pipe = await pending.catch(() => undefined)
+    await (pipe as { dispose?: () => void | Promise<void> } | undefined)?.dispose?.()
+  }
+
+  const idle = createIdleUnloader(options.idleUnloadMs, unload)
+
   const load = (onProgress: (progress: LoadProgress) => void = () => {}) => {
+    idle.cancel()
     loaded ??= options.pipeline(onProgress).catch((error) => {
       loaded = undefined
       throw error
@@ -89,21 +105,27 @@ export function whisperAligner(options: WhisperAlignerOptions): WordAligner {
     size: options.size,
     isSupported: () => typeof WebAssembly === 'object',
     load: async (onProgress) => void (await load(onProgress)),
+    unload,
     async align(audio: SpeechAudio, _text, { language, signal }) {
-      const run = await load()
-      if (signal.aborted) return undefined
-      const samples = resample(audio.samples, audio.sampleRate)
-      const lang = languageOf(language)
-      const seconds = samples.length / WHISPER_SAMPLE_RATE
-      const output = await run(samples, {
-        return_timestamps: 'word',
-        task: 'transcribe',
-        ...(lang ? { language: lang } : {}),
-        // Whisper hears 30 s at a time; longer sentences go in windows.
-        ...(seconds > 30 ? { chunk_length_s: 30 } : {}),
-        ...options.call,
-      })
-      return asrWords(output)
+      idle.begin()
+      try {
+        const run = await load()
+        if (signal.aborted) return undefined
+        const samples = resample(audio.samples, audio.sampleRate)
+        const lang = languageOf(language)
+        const seconds = samples.length / WHISPER_SAMPLE_RATE
+        const output = await run(samples, {
+          return_timestamps: 'word',
+          task: 'transcribe',
+          ...(lang ? { language: lang } : {}),
+          // Whisper hears 30 s at a time; longer sentences go in windows.
+          ...(seconds > 30 ? { chunk_length_s: 30 } : {}),
+          ...options.call,
+        })
+        return asrWords(output)
+      } finally {
+        idle.end()
+      }
     },
   }
 }

@@ -2,7 +2,7 @@
 
 | Package | What it does |
 |---------|--------------|
-| [`@handsforbots/core`](./core) | Headless kernel: plugins, signals → turns → stimuli, router (direct / capture / transport / agent / push), actions with confirmation and origin policies, interceptors, shared state, storage, conversation attributes and experiment exposures |
+| [`@handsforbots/core`](./core) | Headless kernel: plugins, signals → turns → stimuli, router (direct / capture / transport / agent / push), actions with confirmation and origin policies, interceptors, shared state, storage, conversation attributes, experiment exposures, and device capabilities (`readDeviceCapabilities`, `selectByDevice`) |
 | [`@handsforbots/transport-agui`](./transport-agui) | AG-UI transport (HTTP + SSE, or any AG-UI agent) |
 | [`@handsforbots/transport-rasa`](./transport-rasa) | Rasa REST channel; `custom.h4b` drives GUI actions |
 | [`@handsforbots/transport-http`](./transport-http) | Generic HTTP turns (sessions, SSE, tool calls) + `universalLLM` and `openAICompatible` presets |
@@ -13,8 +13,8 @@
 | [`@handsforbots/copilotkit`](./copilotkit) | CopilotKit bridge: actions as frontend tools, context, input through the CopilotKit agent |
 | [`@handsforbots/assistant-ui`](./assistant-ui) | assistant-ui runtime backed by H4B |
 | [`@handsforbots/menu`](./menu) | Direct commands without the LLM: slash, patterns, fuzzy phrases, suggestions |
-| [`@handsforbots/voice`](./voice) | Speech in and out with pluggable providers (browser, HTTP, WebSocket, Vosk), push-to-talk, hands-free, barge-in |
-| [`@handsforbots/voice-models`](./voice-models) | Neural speech in the page (Piper, Kokoro, transformers.js); models from Hugging Face, any URL or local bytes, with progress and cache |
+| [`@handsforbots/voice`](./voice) | Speech in and out with pluggable providers (browser, HTTP with VAD/WAV/PCM16 streaming, WebSocket), push-to-talk, hands-free, barge-in, pluggable VAD, and dynamic `unload()` / `setProviders()` |
+| [`@handsforbots/voice-models`](./voice-models) | Neural speech in the page (Piper, Kokoro, transformers.js, `whisperSTT`, `sileroVad`, `whisperAligner`); models from Hugging Face, mirror lists (`endpoints`/`mirrors`), any URL or local bytes, verified by `bytes` + SHA-256, cached, with `unload()` / `idleUnloadMs` |
 | [`@handsforbots/voice-effects`](./voice-effects) | Effects for synthesized speech as JSON (Web Audio terms), presets, offline rendering, SSML and FFmpeg export |
 | [`@handsforbots/keyboard`](./keyboard) | Shortcuts: hold-to-talk, interrupt, command palette |
 | [`@handsforbots/inputs`](./inputs) | Camera (photos, video frames), files, GUI events (Poke successor), sensors |

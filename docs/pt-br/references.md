@@ -26,8 +26,7 @@ Apoia o [ADR 0011](../adr/0011-interrupcao-e-fim-de-turno.md) e [Interrupção e
 |---|---|
 | [Web Speech API (MDN)](https://developer.mozilla.org/pt-BR/docs/Web/API/Web_Speech_API) | `webSpeechSTT` / `webSpeechTTS`. O reconhecimento não é offline na maioria dos navegadores e não dá acesso ao áudio nem às restrições do microfone |
 | [`MediaTrackConstraints` (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/MediaTrackConstraints) | `echoCancellation`, `noiseSuppression`, `autoGainControl` no `openMicrophone` |
-| [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) | Runtime candidato para modelos locais de fim de turno (Smart Turn) num pacote à parte; não é dependência |
-| [vosk-browser](https://www.npmjs.com/package/vosk-browser) | Reconhecimento offline no `voskBrowserSTT`; expõe o áudio, então pode alimentar modelos de fim de turno de áudio |
+| [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) | Runtime para modelos ONNX locais (`piperTTS`, `kokoroTTS`, `sileroVad` ou modelos locais de fim de turno) passado pelo hospedeiro; não é dependência |
 
 ### Produtos e comportamento
 
@@ -100,6 +99,15 @@ Apoia o [ADR 0013](../adr/0013-sintese-de-voz-e-efeitos.md) e [Síntese de voz e
 | [`Worker()` com `type: 'module'` (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/Worker/Worker) | `workerTTS`: o arquivo do Worker importa o runtime sob demanda, então precisa ser um Worker de módulo (Chromium 80+, Firefox 114+, Safari 15+) |
 | [Objetos transferíveis (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects) | As amostras sintetizadas voltam do Worker transferindo o buffer, sem cópia |
 | [Vite: `worker.format`](https://vite.dev/config/worker-options) | `'es'` é necessário para Workers que importam módulos sob demanda; o `iife` padrão não faz isso |
+
+## Voz e modelos
+
+Apoia o [ADR 0023](../adr/0023-modelos-locais-capacidades-e-voz.md) e [Síntese de voz e efeitos](./speech.md). Acesso em 2026-11-29.
+
+| Fonte | O que é | Uso no H4B |
+|---|---|---|
+| [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) · [export ONNX (`csukuangfj/vad`)](https://huggingface.co/csukuangfj/vad) | Detector leve de atividade de voz (~1,8 MB ONNX, 16 kHz / janelas de 512 amostras) | `sileroVad` e `sileroVadModel()` no `@handsforbots/voice-models` (pinado por commit, `bytes` exatos e SHA-256), com `onsetPaddingMs` (padrão 300 ms) para não cortar a primeira sílaba |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Harness open-source de agentes com padrões de pipeline de voz (pré-fala no VAD, reprodução PCM16 sem pausas, sondagem de espelhos e verificação de tamanho em bytes, seleção consciente de dispositivo) | Inspirou o desenho de `onsetPaddingMs` no `sileroVad`, `playStream` / streaming PCM16 no `httpTTS`, `orderModelSources` + verificação de `bytes` no `fetchModel` e `capabilities` no `@handsforbots/core` |
 
 ## Legendas palavra por palavra
 

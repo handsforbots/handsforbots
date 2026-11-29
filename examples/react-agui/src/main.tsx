@@ -15,7 +15,7 @@ const h4b = createH4B({
   plugins: [
     agui({ url: '/api/agent' }),
     menu({ commands, language: 'pt-br' }),
-    // Browser speech here; swap or chain cloud providers (httpSTT, websocketSTT, voskSTT) without touching the UI.
+    // Browser speech here; swap or chain cloud/local providers (httpSTT, websocketSTT, whisperSTT) without touching the UI.
     voice({ stt: webSpeechSTT(), tts: webSpeechTTS(), language: 'pt-BR' }),
     keyboard(), // hold Alt+M to talk, Esc to interrupt
     webmcp(), // browser agents (Chrome WebMCP) get the actions marked exposeTo: ['agent']

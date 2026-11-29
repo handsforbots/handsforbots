@@ -12,6 +12,7 @@ import {
   type EndOfTurn,
   type SpeakOptions,
   type SpeechAudio,
+  type SpeechAudioStream,
   type SpeechEffects,
   type SpeechErrorCode,
   type SpeechToText,
@@ -274,6 +275,18 @@ export type VoiceService = {
   loadSpeech(name?: string): Promise<boolean>
   /** Replaces the speech providers (the user picked another voice or model). */
   setTTS(tts: TextToSpeech | TextToSpeech[]): Promise<void>
+  /**
+   * Unloads models/resources for matching providers (`'all'`, `'stt'`, `'tts'`,
+   * `'align'`, or a provider `name`), stopping active speech/listening for those
+   * roles and resetting `ttsStatus` so unloaded TTS models can reload on next use.
+   */
+  unload(target?: 'all' | 'stt' | 'tts' | 'align' | string): Promise<void>
+  /** Dynamically swaps or disables (`false`) STT, TTS, or aligner providers, unloading replaced ones. */
+  setProviders(patch: {
+    stt?: SpeechToText | SpeechToText[] | false
+    tts?: TextToSpeech | TextToSpeech[] | false
+    align?: WordAligner | WordAlignment | false
+  }): Promise<void>
   /** Replaces the speech effects, or turns them off (`null`). */
   setEffects(effects: SpeechEffects | null): void
   /** Allows audio playback: call it inside a click if speech may start long after it. */
@@ -423,13 +436,14 @@ async function supportedOf<T extends { isSupported(): boolean | Promise<boolean>
 export async function createVoice(ctx: PluginContext, options: VoiceOptions): Promise<VoiceService> {
   const language =
     options.language || (typeof document !== 'undefined' && document.documentElement.lang) || 'en-US'
-  const sttProviders = await supportedOf(toArray(options.stt))
+  let sttProviders = await supportedOf(toArray(options.stt))
   const player = options.player ?? webAudioPlayer()
-  const alignment: WordAlignment | undefined =
+  let alignment: WordAlignment | undefined =
     options.align ? ('aligner' in options.align ? options.align : { aligner: options.align }) : undefined
-  const aligner =
+  let aligner =
     alignment && (await Promise.resolve(alignment.aligner.isSupported?.() ?? true).catch(() => false)) ? alignment.aligner : undefined
-  const playable = (p: TextToSpeech) => !!p.speak || (!!p.synthesize && player.isSupported())
+  const canStream = (p: TextToSpeech) => !!p.synthesizeStream && !!player.playStream && player.isSupported()
+  const playable = (p: TextToSpeech) => !!p.speak || (player.isSupported() && (!!p.synthesize || canStream(p)))
   let ttsProviders = (await supportedOf(toArray(options.tts))).filter(playable)
   const allowed = (provider: { consent?: string }) => !provider.consent || ctx.app.consent.granted(provider.consent)
   const consentBlocked = (provider: { consent?: string } | undefined) => !!provider?.consent && !ctx.app.consent.granted(provider.consent)
@@ -1277,7 +1291,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   }
   followTraces(ttsProviders)
   const loads = new Map<TextToSpeech, Promise<boolean>>()
-  const loadControllers = new Set<AbortController>()
+  const loadControllers = new Map<TextToSpeech, AbortController>()
   /** The loading policy has been triggered: failed downloads move on to the next model. */
   let loadingWanted = false
   const statusOf = (p: TextToSpeech): TtsStatus =>
@@ -1297,7 +1311,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     const running = loads.get(p)
     if (running) return running
     const controller = new AbortController()
-    loadControllers.add(controller)
+    loadControllers.set(p, controller)
     let lastProgress = 0
     /** Quarters of the download already reported on `voice.tts`. */
     let quarter = 0
@@ -1340,8 +1354,8 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         return false
       })
       .finally(() => {
-        loads.delete(p)
-        loadControllers.delete(controller)
+        if (loads.get(p) === promise) loads.delete(p)
+        if (loadControllers.get(p) === controller) loadControllers.delete(p)
       })
     loads.set(p, promise)
     return promise
@@ -1412,7 +1426,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   /* Audio output: browsers allow it only after a user gesture. */
 
   const unlockAudio = () => {
-    if (player.isSupported() && ttsProviders.some((p) => p.synthesize)) player.unlock()
+    if (player.isSupported() && ttsProviders.some((p) => p.synthesize || p.synthesizeStream)) player.unlock()
     for (const provider of ttsProviders) {
       try {
         provider.unlock?.()
@@ -1443,10 +1457,11 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     options: SpeakOptions
     plan: ProsodyPlan
     audio?: SpeechAudio
+    audioStream?: SpeechAudioStream
     /** The aligner's units for `audio`, while or once it hears them. */
     alignment?: { done: Promise<void>; units?: TimedWord[] }
   }
-  const viaPlayer = (p: TextToSpeech) => !!p.synthesize && player.isSupported()
+  const viaPlayer = (p: TextToSpeech) => player.isSupported() && (!!p.synthesize || canStream(p))
 
   const synthesize = (provider: TextToSpeech, text: string, speakOptions: SpeakOptions, signal: AbortSignal) => {
     const job = synthQueue.then(async () => {
@@ -1454,6 +1469,20 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       set({ synthesizing: ++synthesizing > 0 })
       try {
         return await provider.synthesize!(text, speakOptions)
+      } finally {
+        set({ synthesizing: --synthesizing > 0 })
+      }
+    })
+    synthQueue = job.catch(() => undefined)
+    return job
+  }
+
+  const synthesizeStream = (provider: TextToSpeech, text: string, speakOptions: SpeakOptions, signal: AbortSignal) => {
+    const job = synthQueue.then(async () => {
+      if (signal.aborted || !allowed(provider)) return undefined
+      set({ synthesizing: ++synthesizing > 0 })
+      try {
+        return await provider.synthesizeStream!(text, speakOptions)
       } finally {
         set({ synthesizing: --synthesizing > 0 })
       }
@@ -1486,6 +1515,10 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       const plan = planProsody(provider.prosody, effects?.prosody?.(), true)
       const speakOptions: SpeakOptions = { language, voice: options.voiceName, signal, prosody: plan.synth }
       try {
+        if (canStream(provider)) {
+          const audioStream = await synthesizeStream(provider, text, speakOptions, signal)
+          return audioStream && { provider, options: speakOptions, plan, audioStream }
+        }
         const audio = await synthesize(provider, text, speakOptions, signal)
         return audio && { provider, options: speakOptions, plan, audio, alignment: align(audio, text, signal) }
       } catch (error) {
@@ -1506,16 +1539,17 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   let alignQueue: Promise<unknown> = Promise.resolve()
   /** Audio with no timings, or only estimated ones, goes to the aligner, one sentence at a time. */
   const align = (audio: SpeechAudio, text: string, signal: AbortSignal): Prepared['alignment'] => {
-    if (!aligner || !allowed(aligner)) return undefined
+    const currentAligner = aligner
+    if (!currentAligner || !allowed(currentAligner)) return undefined
     if (audio.words?.length && audio.words.some((w) => (w.quality ?? 'measured') !== 'estimated')) return undefined
     const alignment: NonNullable<Prepared['alignment']> = { done: Promise.resolve() }
     const job = alignQueue.then(async () => {
       if (signal.aborted) return
       try {
-        const units = await aligner.align(audio, text, { language, signal })
+        const units = await currentAligner.align(audio, text, { language, signal })
         if (!signal.aborted && units?.length) alignment.units = units
       } catch (error) {
-        if (!signal.aborted) ctx.emit('error', { error, source: `voice:align:${aligner.name}` })
+        if (!signal.aborted) ctx.emit('error', { error, source: `voice:align:${currentAligner.name}` })
       }
     })
     alignQueue = job
@@ -1632,7 +1666,16 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         }
         run = wordRun(text, prepared, at)
         const words = run
-        if (prepared.audio) {
+        if (prepared.audioStream) {
+          await player.playStream!(prepared.audioStream.stream, {
+            effects,
+            playbackRate: prepared.plan.playbackRate,
+            gainDb: prepared.plan.gainDb,
+            sampleRate: prepared.audioStream.sampleRate,
+            signal: controller.signal,
+            onStart: (clock) => words.setClock(clock),
+          })
+        } else if (prepared.audio) {
           await player.play(prepared.audio, {
             effects,
             playbackRate: prepared.plan.playbackRate,
@@ -1890,12 +1933,131 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     async setTTS(tts) {
       const next = (await supportedOf(toArray(tts))).filter(playable)
       service.cancelSpeech()
-      for (const p of ttsProviders) if (!next.includes(p)) statuses.delete(p)
+      for (const p of ttsProviders) {
+        if (!next.includes(p)) {
+          loadControllers.get(p)?.abort()
+          loadControllers.delete(p)
+          loads.delete(p)
+          statuses.delete(p)
+        }
+      }
       ttsProviders = next
       followTraces(next)
       set({ supported: { ...state.supported, tts: next.length > 0 }, tts: next[0]?.name })
       publishStatus()
       if (loadingWanted || loadStart === 'eager') void loadPreferred()
+    },
+    async unload(target = 'all') {
+      const all = target === 'all'
+      const sttTargets = all || target === 'stt' ? [...sttProviders] : sttProviders.filter((p) => p.name === target)
+      const ttsTargets = all || target === 'tts' ? [...ttsProviders] : ttsProviders.filter((p) => p.name === target)
+      const unloadAligner = !!aligner && (all || target === 'align' || aligner.name === target)
+
+      if (sttTargets.length > 0 && (all || target === 'stt' || sttTargets.some((p) => p.name === state.stt))) {
+        service.cancel()
+      }
+      if (ttsTargets.length > 0) {
+        if (all || target === 'tts' || ttsTargets.some((p) => p.name === state.tts)) {
+          service.cancelSpeech()
+        }
+        for (const p of ttsTargets) {
+          loadControllers.get(p)?.abort()
+          loadControllers.delete(p)
+          loads.delete(p)
+          statuses.delete(p)
+        }
+        publishStatus()
+      }
+
+      const jobs: Promise<void>[] = []
+      for (const p of sttTargets) {
+        if (!p.unload) continue
+        jobs.push(
+          Promise.resolve(p.unload()).catch((error) => {
+            ctx.emit('error', { error, source: `voice:stt:${p.name}` })
+          }),
+        )
+      }
+      for (const p of ttsTargets) {
+        if (!p.unload) continue
+        jobs.push(
+          Promise.resolve(p.unload()).catch((error) => {
+            ctx.emit('error', { error, source: `voice:tts:${p.name}` })
+          }),
+        )
+      }
+      if (unloadAligner && aligner?.unload) {
+        const currentAligner = aligner
+        jobs.push(
+          Promise.resolve(currentAligner.unload?.()).catch((error) => {
+            ctx.emit('error', { error, source: `voice:align:${currentAligner.name}` })
+          }),
+        )
+      }
+      await Promise.all(jobs)
+    },
+    async setProviders(patch) {
+      const unloadJobs: Promise<void>[] = []
+      if (patch.stt !== undefined) {
+        const next = patch.stt === false ? [] : await supportedOf(toArray(patch.stt))
+        service.cancel()
+        const removed = sttProviders.filter((p) => !next.includes(p))
+        sttProviders = next
+        sttIndex = 0
+        set({ supported: { ...state.supported, stt: next.length > 0 }, stt: next[0]?.name })
+        for (const p of removed) {
+          if (!p.unload) continue
+          unloadJobs.push(
+            Promise.resolve(p.unload()).catch((error) => {
+              ctx.emit('error', { error, source: `voice:stt:${p.name}` })
+            }),
+          )
+        }
+      }
+      if (patch.tts !== undefined) {
+        const next = patch.tts === false ? [] : (await supportedOf(toArray(patch.tts))).filter(playable)
+        service.cancelSpeech()
+        const removed = ttsProviders.filter((p) => !next.includes(p))
+        for (const p of removed) {
+          loadControllers.get(p)?.abort()
+          loadControllers.delete(p)
+          loads.delete(p)
+          statuses.delete(p)
+        }
+        ttsProviders = next
+        followTraces(next)
+        set({ supported: { ...state.supported, tts: next.length > 0 }, tts: next[0]?.name })
+        publishStatus()
+        for (const p of removed) {
+          if (!p.unload) continue
+          unloadJobs.push(
+            Promise.resolve(p.unload()).catch((error) => {
+              ctx.emit('error', { error, source: `voice:tts:${p.name}` })
+            }),
+          )
+        }
+        if ((loadingWanted || loadStart === 'eager') && next.length > 0) void loadPreferred()
+      }
+      if (patch.align !== undefined) {
+        const previous = aligner
+        if (patch.align === false) {
+          alignment = undefined
+          aligner = undefined
+        } else {
+          alignment = 'aligner' in patch.align ? patch.align : { aligner: patch.align }
+          aligner = (await Promise.resolve(alignment.aligner.isSupported?.() ?? true).catch(() => false))
+            ? alignment.aligner
+            : undefined
+        }
+        if (previous && previous !== aligner && previous.unload) {
+          unloadJobs.push(
+            Promise.resolve(previous.unload()).catch((error) => {
+              ctx.emit('error', { error, source: `voice:align:${previous.name}` })
+            }),
+          )
+        }
+      }
+      await Promise.all(unloadJobs)
     },
     setEffects(next) {
       effects = next ?? undefined
@@ -1953,7 +2115,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     closeMonitor()
     unfollowEffects?.()
     followTraces([])
-    for (const controller of loadControllers) controller.abort()
+    for (const controller of loadControllers.values()) controller.abort()
     if (typeof document !== 'undefined') {
       for (const type of gestures) document.removeEventListener(type, unlockAudio, { capture: true })
     }

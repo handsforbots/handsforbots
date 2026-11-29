@@ -1,6 +1,8 @@
 # @handsforbots/voice-models
 
-Add-on. Neural text-to-speech in the browser for @handsforbots/voice: Piper, Kokoro and transformers.js pipelines, models from Hugging Face, any URL or a local file, downloaded with progress and cached.
+Add-on. Neural speech models in the browser for @handsforbots/voice: Piper, Kokoro, transformers.js, Whisper STT, Silero VAD and word alignment, downloaded with progress and cached.
+
+Includes `piperTTS`, `kokoroTTS`, `transformersTTS`, `workerTTS` + `serveTTS`, `whisperSTT`, `sileroVad` + `sileroVadModel()`, `whisperAligner`, `espeakPhonemizer`, mirror probing (`endpoints`/`mirrors`, `sourceUrls`, `orderModelSources`), exact `bytes` + SHA-256 verification in `fetchModel`, and `unload()` / `idleUnloadMs` on all model-backed providers.
 
 Part of [Hands for Bots](https://github.com/handsforbots/handsforbots), a headless multimodal and action layer between users, GUIs and agents.
 

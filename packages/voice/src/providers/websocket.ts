@@ -118,20 +118,3 @@ export function websocketSTT(options: WebSocketSTTOptions): SpeechToText {
     },
   }
 }
-
-/** Self-hosted Vosk server (https://github.com/alphacep/vosk-server), as used by v1. */
-export function voskSTT(options: { url: string; sampleRate?: number }): SpeechToText {
-  return websocketSTT({
-    name: 'vosk',
-    url: options.url,
-    sampleRate: options.sampleRate,
-    onOpen: (socket, { sampleRate }) => socket.send(JSON.stringify({ config: { sample_rate: sampleRate } })),
-    parse: (data) => {
-      const json = JSON.parse(String(data))
-      if (json.text !== undefined) return { final: json.text }
-      if (json.partial) return { partial: json.partial }
-      return null
-    },
-    finish: (socket) => socket.send('{"eof" : 1}'),
-  })
-}

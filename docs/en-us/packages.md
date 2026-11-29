@@ -55,7 +55,7 @@ npm install @handsforbots/core@alpha @handsforbots/transport-http@alpha @handsfo
 
 ### `@handsforbots/core`
 
-The headless runtime. Inputs become signals, signals become turns, the backend answers with stimuli (messages, action calls, effects on the GUI, shared state). Your interface declares **actions** once and they become available to the assistant (tool calls), to the user (direct commands) and to browser agents, under the same validation, confirmation and origin rules. It also has interceptors, consent, sources and citations, conversation attributes for experiments.
+The headless runtime. Inputs become signals, signals become turns, the backend answers with stimuli (messages, action calls, effects on the GUI, shared state). Your interface declares **actions** once and they become available to the assistant (tool calls), to the user (direct commands) and to browser agents, under the same validation, confirmation and origin rules. It also has interceptors, consent, sources and citations, conversation attributes for experiments, and device capability helpers (`readDeviceCapabilities`, `selectByDevice`, `classifyDeviceTier`, `matchesDevice`).
 
 - **Needs:** nothing. `@handsforbots/memory` comes with it and is mounted by default.
 - **Install:**
@@ -201,9 +201,9 @@ An [assistant-ui](https://www.assistant-ui.com) runtime backed by H4B: assistant
 
 ### `@handsforbots/voice`
 
-Speech in and out with providers you choose and chain: the browser's speech APIs, your backend (HTTP or WebSocket, keys on the server), Vosk on a server or offline in the page. Push-to-talk, hold-to-talk, hands-free conversation with end-of-turn detection, barge-in, echo filter, replies spoken sentence by sentence.
+Speech in and out with providers you choose and chain: the browser's speech APIs, your backend (HTTP — with optional VAD, WAV resampling, and PCM16 streaming — or WebSocket, keys on the server), and local models via `@handsforbots/voice-models`. Push-to-talk, hold-to-talk, hands-free conversation with end-of-turn detection, barge-in, echo filter, replies spoken sentence by sentence, pluggable VAD contracts, and dynamic `unload()` / `setProviders()`.
 
-- **Needs:** `@handsforbots/core`. `vosk-browser` only for offline recognition in the page.
+- **Needs:** `@handsforbots/core`.
 - **Install:**
 
   ```bash
@@ -216,9 +216,9 @@ Speech in and out with providers you choose and chain: the browser's speech APIs
 
 ### `@handsforbots/voice-models`
 
-Speech providers that run neural models in the page: Piper, Kokoro and any transformers.js text-to-speech pipeline. Models from Hugging Face, any URL or a local file, downloaded with progress, cached, optionally run in a Web Worker.
+Speech providers that run neural models in the page: Piper, Kokoro and any transformers.js text-to-speech pipeline, offline `whisperSTT`, `sileroVad` (Silero VAD v5), and `whisperAligner`. Models from Hugging Face, mirror lists (`endpoints`/`mirrors` + `orderModelSources`), any URL or a local file, downloaded with progress, verified by exact `bytes` and SHA-256, cached, with `unload()` / `idleUnloadMs`, optionally run in a Web Worker.
 
-- **Needs:** `@handsforbots/core`, `@handsforbots/voice`. Your app supplies the heavy runtime: `onnxruntime-web` (Piper, Kokoro), a phonemizer build such as piper-phonemize (espeak-ng, GPL-3.0) or `@huggingface/transformers`.
+- **Needs:** `@handsforbots/core`, `@handsforbots/voice`. Your app supplies the heavy runtime: `onnxruntime-web` (Piper, Kokoro, Silero VAD), a phonemizer build such as piper-phonemize (espeak-ng, GPL-3.0) or `@huggingface/transformers` (Whisper STT/aligner, transformers TTS).
 - **Install:**
 
   ```bash

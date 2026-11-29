@@ -4,8 +4,8 @@ How the assistant speaks: the browser's voice, a voice from your backend, or a n
 
 | Package | What it brings |
 |---|---|
-| [`@handsforbots/voice`](./plugins.md#voice) | The `voice` plugin: speaks replies sentence by sentence, picks the provider, decides when models download and who speaks meanwhile, plays audio through Web Audio. Providers `webSpeechTTS` and `httpTTS` |
-| [`@handsforbots/voice-models`](./plugins.md#voice-models) | Models in the page: `piperTTS`, `kokoroTTS`, `transformersTTS`, and `workerTTS` to run any of them in a Worker. Files from Hugging Face, any URL, a folder you serve or bytes the app already has, downloaded with progress and cached |
+| [`@handsforbots/voice`](./plugins.md#voice) | The `voice` plugin: speaks replies sentence by sentence, picks the provider, decides when models download and who speaks meanwhile, plays audio (and gapless PCM16 streams) through Web Audio, unloads/swaps providers dynamically. Providers `webSpeechTTS`, `httpTTS` (including PCM16 streaming), `webSpeechSTT`, `httpSTT` (with optional VAD/WAV), `websocketSTT` |
+| [`@handsforbots/voice-models`](./plugins.md#voice-models) | Models in the page: `piperTTS`, `kokoroTTS`, `transformersTTS`, `workerTTS` (Worker), `whisperSTT` (offline STT), `sileroVad` (Silero VAD v5), `whisperAligner`. Files from Hugging Face, mirror lists (`endpoints`/`mirrors` + `orderModelSources`), any URL, a folder you serve or bytes the app already has, verified by `bytes` + SHA-256 and cached |
 | [`@handsforbots/voice-effects`](./plugins.md#voice-effects) | Effects as JSON: filters, dynamics, modulation, echo, reverb, distortion; presets; offline rendering; export to SSML and FFmpeg |
 
 Try everything in the lab: `pnpm --filter @handsforbots/example-voice-lab dev` ([examples/voice-lab](../../examples/voice-lab/README.md)).
@@ -71,8 +71,21 @@ async () => fetch('/api/voice', { headers }) // anything: a signed URL, an authe
 ```
 
 - Helpers build the Hub paths: `piperVoice('pt_BR-faber-medium')` → `{ model, config }`, `kokoroModel({ dtype: 'q8', voices: ['af_heart'] })` → `{ model, tokenizer, voices }`.
-- **Pin a revision** (a commit hash) in production, and the file's digest: `huggingFace(repo, file, { revision: '<commit>', sha256: '<hex>' })` or `{ url: '/models/voice.onnx', sha256: '<hex>' }`. `main` can change under you; with `sha256` a changed or poisoned file (in the network or in Cache Storage) is refused. Voice ids are checked (`pt_BR-faber-medium`, `pf_dora`).
-- **A folder you serve**: mirror the files and point the sources at it. Same-origin files avoid CORS and third-party availability. A mirror of the whole Hub works through `huggingFace(repo, file, { endpoint })`.
+- **Pin a revision, byte size, and digest** in production: `huggingFace(repo, file, { revision: '<commit>', bytes: 1_807_522, sha256: '<hex>' })` or `{ url: '/models/voice.onnx', bytes: 1_807_522, sha256: '<hex>' }`. `main` can change under you; `fetchModel` verifies `bytes` before SHA-256 (failing fast on truncated responses) and refuses any changed or poisoned file (from the network or Cache Storage). Voice ids are checked (`pt_BR-faber-medium`, `pf_dora`).
+- **A folder you serve and mirror probing**: mirror the files and point the sources at them. Same-origin files avoid CORS and third-party availability. Pass `endpoints: [...]` to `huggingFace` (or `mirrors: [...]` on a `ModelUrl`) and `fetchModel` probes candidates concurrently with `HEAD` via `orderModelSources(urls, { timeoutMs })`, placing the first OK mirror in front and keeping the rest as fallbacks:
+
+```ts
+import { fetchModel, huggingFace, orderModelSources, sourceUrls } from '@handsforbots/voice-models'
+
+const model = huggingFace('csukuangfj/vad', 'silero_vad.onnx', {
+  revision: 'fba88cd2e921609e7675c3aaf51e0b9b295da4bc',
+  endpoints: ['https://models.example.com/hf', 'https://huggingface.co'],
+  bytes: 1_807_522,
+  sha256: 'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28',
+})
+const ordered = await orderModelSources(sourceUrls(model), { timeoutMs: 2500 })
+const bytes = await fetchModel(model)
+```
 - **Cache**: downloads are kept in Cache Storage (`h4b-voice-models`) and served from there next time. HTML responses (such as an SPA 200 fallback), empty bodies, invalid JSON and invalid `.wasm` are refused before writing to the cache; if a poisoned entry is already cached, or if ONNX/WebAssembly fails to load it, it is evicted. `cache: false` turns caching off, `cache: myCache` replaces it (`{ match, put, delete? }`), `clearModelCache()` erases it (a "free space" button).
 - **Progress**: `fetchModel` reads the stream and reports `{ loaded, total, file }`. A compressed transfer (`Content-Encoding`) makes the total unknown; set the provider's `size` to show a percentage anyway.
 
@@ -122,7 +135,19 @@ speech.getState().synthesizing     // a sentence is being synthesized (show "…
 Providers either play by themselves (`speak`: the browser voice, `httpTTS({ playback: 'element' })`) or return audio (`synthesize` → `{ samples, sampleRate }`) for the voice plugin to play through Web Audio. The second kind gets effects, exact timing for barge-in, and synthesis of the next sentence while the current one plays.
 
 - **Autoplay.** Safari and Firefox only start audio after a user gesture. The plugin unlocks audio on the first pointer, key or touch in the page, and when listening starts. If speech may start long after any gesture (an answer that takes minutes), call `speech.unlockAudio()` inside a click. Providers that need a gesture of their own get it too (`webSpeechTTS()` speaks a silent utterance, which Safari on iOS requires). If the browser still blocks it, the sentence is not spoken and `getState().error` is `{ code: 'output-blocked', stage: 'speak' }`: show a "tap to hear" button that calls `unlockAudio()`. When Safari on iOS neither speaks nor reports an error, `webSpeechTTS({ startTimeout })` (default 5000 ms) turns the silence into `synthesis-failed`.
-- `webAudioPlayer({ context?, output? })` is the default player: pass your own `AudioContext` (to share it with the app) or `output: (ctx) => node` (to route speech into your mixer). Implement `AudioPlayer` for anything else.
+- `webAudioPlayer({ context?, output? })` is the default player: pass your own `AudioContext` (to share it with the app) or `output: (ctx) => node` (to route speech into your mixer). It also supports `playStream(stream, { sampleRate, effects?, gainDb?, playbackRate?, signal?, onStart? })` for gapless back-to-back PCM16 (`Int16Array`/`Uint8Array`) or `Float32Array` streaming playback. Implement `AudioPlayer` for anything else.
+- **Streaming PCM16 from your backend**: enable `stream` on `httpTTS` so it exposes `synthesizeStream` directly from `response.body`, reducing time-to-first-audio without waiting for the full file:
+
+```ts
+import { httpTTS, voice } from '@handsforbots/voice'
+
+const streamingTTS = httpTTS({
+  url: '/api/tts-stream',
+  stream: { encoding: 'pcm-s16le', sampleRate: 24000 },
+})
+voice({ tts: [streamingTTS] })
+```
+
 - `encodeWav(audio)` turns synthesized audio into a WAV `Blob` (download, upload, cache fixed phrases).
 
 ## Prosody: rate, pitch, volume
@@ -397,6 +422,112 @@ It needs a model exported with cross-attentions (the `_timestamped` repositories
 
 **Browsers.** `boundary` support depends on the browser and the voice: network voices in some browsers never fire it, and then the caption stays estimated. Our browser test covers Chromium; Edge, Safari and Firefox are not tested automatically.
 
+## Model weights, device impact, capability selection, and dynamic unloading
+
+Local neural models run inside the browser tab's memory budget. On mobile devices — especially **iOS Safari**, which hides `navigator.deviceMemory` and enforces strict per-tab WebKit memory limits — keeping one or more ONNX/WASM sessions allocated can cause the OS to silently reload or kill the tab under memory pressure (OOM).
+
+| Role | Provider | Approx. download | Estimated runtime RAM | Recommended `DeviceTier` | Where it runs |
+|---|---|---|---|---|---|
+| STT | `webSpeechSTT()` | 0 MB | Minimal | `low` | Browser / OS |
+| STT | `httpSTT` / `websocketSTT` | 0 MB | Minimal | `low` | Cloud (your backend) |
+| STT | `whisperSTT` (`whisper-tiny` q8) | ~40–50 MB | ~150–300 MB | `medium` / `high` | WASM (`transformers.js`, proxy/Worker) |
+| STT | `whisperSTT` (`whisper-base`/`small` q8) | ~100–250 MB | ~300–700 MB | `high` | WASM / WebGPU (`transformers.js`) |
+| VAD | `sileroVad` (Silero VAD v5) | ~1.8 MB | ~15–30 MB | `low` / `medium` | WASM (`onnxruntime-web`) |
+| TTS | `webSpeechTTS()` | 0 MB | Minimal | `low` | Browser / OS |
+| TTS | `httpTTS` (WAV/MP3 or PCM16 stream) | 0 MB | Minimal | `low` | Cloud (your backend) |
+| TTS | `piperTTS` (via `workerTTS`) | ~15–115 MB + ~17 MB espeak | ~120–250 MB | `medium` / `high` | Worker + WASM (`onnxruntime-web`) |
+| TTS | `kokoroTTS` (q8, via `workerTTS`) | ~92–326 MB + phonemizer | ~300–600 MB | `high` | Worker + WASM/WebGPU (`onnxruntime-web`) |
+| TTS | `transformersTTS` | Model-dependent | ~200–600+ MB | `medium` / `high` | WASM / WebGPU (`transformers.js`) |
+| Aligner | `whisperAligner` (`whisper-tiny_timestamped` q8) | ~40 MB | ~150–300 MB | `medium` / `high` | WASM (`transformers.js`, proxy/Worker) |
+
+### Capability-based selection (`@handsforbots/core`)
+
+`readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, and `selectByDevice` live in `@handsforbots/core` (and are re-exported from `@handsforbots/voice`) so any plugin or app can gate heavy features by device tier, RAM, CPU cores, mobile flag, WebGPU, or `Save-Data`. Reading is SSR-safe and classifies mobile devices conservatively (iOS Safari without `deviceMemory` or `saveData: true` → `'low'`).
+
+Use `selectByDevice` to combine mandatory fallbacks (`required: true` or plain items) with capability-gated local models:
+
+```ts
+import { readDeviceCapabilities, selectByDevice } from '@handsforbots/core'
+import { httpTTS, voice, webSpeechSTT, webSpeechTTS } from '@handsforbots/voice'
+import { sileroVad, whisperSTT } from '@handsforbots/voice-models'
+import { pipeline } from '@huggingface/transformers'
+
+const device = readDeviceCapabilities()
+
+const vad = sileroVad({
+  onnx: () => import('onnxruntime-web/wasm'),
+  onsetPaddingMs: 300, // preserves the first syllable
+  idleUnloadMs: 60_000,
+})
+
+const localWhisper = whisperSTT({
+  pipeline: (onProgress) =>
+    pipeline('automatic-speech-recognition', 'onnx-community/whisper-tiny', {
+      dtype: 'q8',
+    }),
+  vad,
+  size: 45_000_000,
+  idleUnloadMs: 60_000,
+})
+
+const stt = selectByDevice(
+  [
+    { provider: localWhisper, require: { minTier: 'medium', allowMobile: false, allowSaveData: false } },
+    { provider: webSpeechSTT(), required: true },
+  ],
+  device,
+)
+
+const tts = selectByDevice(
+  [
+    { provider: kokoro, require: { minTier: 'high', minMemoryGb: 8, allowMobile: false } },
+    { provider: piper, require: { minTier: 'medium', maxSizeBytes: 100_000_000, allowSaveData: false } },
+    { provider: httpTTS({ url: '/api/tts', stream: { encoding: 'pcm-s16le', sampleRate: 24000 } }), required: true },
+    webSpeechTTS(),
+  ],
+  device,
+)
+
+voice({ stt, tts })
+```
+
+For non-browser environments (React Native, Electron, Capacitor, native bridges, or tests), pass hardware facts through `overrides`:
+
+```ts
+const nativeDevice = readDeviceCapabilities({
+  memoryGb: 6,
+  cores: 6,
+  mobile: true,
+  platform: 'ios',
+  webGpu: false,
+})
+```
+
+### Dynamic unloading and runtime provider swaps
+
+All model-backed providers in `@handsforbots/voice-models` (`piperTTS`, `kokoroTTS`, `transformersTTS`, `whisperAligner`, `workerTTS`, `sileroVad`, `whisperSTT`) implement `unload()` and accept `idleUnloadMs` to release ONNX sessions, `transformers.js` pipelines, or Workers automatically after inactivity (the files stay in Cache Storage for fast reload).
+
+You can also unload explicitly (for example, when the user backgrounds the tab) or swap/disable providers at runtime with `voice.setProviders()`:
+
+```ts
+const v = h4b.get('voice')
+
+// Free RAM when the tab is hidden; models reload from Cache Storage on next use
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) void v.unload('all')
+})
+
+// Or unload a single role ('stt' | 'tts' | 'align') or provider by name
+await v.unload('tts')
+
+// Dynamically swap to cloud/browser providers or disable a role (unloads replaced ones)
+await v.setProviders({
+  stt: webSpeechSTT(),
+  tts: httpTTS({ url: '/api/tts' }),
+  align: false,
+})
+```
+
 ## Writing a provider
 
 ```ts
@@ -417,4 +548,4 @@ const myTTS: TextToSpeech = {
 
 Implement `speak(text, options)` instead of `synthesize` for engines that play by themselves (they get no effects). `cancel()` stops them. For captions, `synthesize` may return `words` (see [Word-by-word captions](#word-by-word-captions)), and `speak` may call `options.onProgress({ type: 'start' })` and `options.onProgress({ type: 'boundary', from, to? })` with positions in the text it got. ONNX engines can reuse `fetchModel`, `loadRuntime` and `chunkText` from `@handsforbots/voice-models`, and any provider with `synthesize` runs in a Worker through `serveTTS`.
 
-Sources: [References → Speech synthesis](./references.md#speech-synthesis-and-effects), [Word-by-word captions](./references.md#word-by-word-captions). Decisions: [ADR 0013](../adr/0013-sintese-de-voz-e-efeitos.md), [ADR 0020](../adr/0020-legendas-palavra-por-palavra.md).
+Sources: [References → Speech synthesis](./references.md#speech-synthesis-and-effects), [Word-by-word captions](./references.md#word-by-word-captions). Decisions: [ADR 0013](../adr/0013-sintese-de-voz-e-efeitos.md), [ADR 0020](../adr/0020-legendas-palavra-por-palavra.md), [ADR 0023](../adr/0023-modelos-locais-capacidades-e-voz.md).

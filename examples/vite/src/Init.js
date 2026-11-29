@@ -27,7 +27,7 @@ const h4b = createH4B({
       title: 'Talk to me!',
     }),
 
-    // Browser speech; swap or chain cloud providers (httpSTT, websocketSTT, voskSTT) here.
+    // Browser speech; swap or chain cloud/local providers (httpSTT, websocketSTT, whisperSTT) here.
     voice({ stt: webSpeechSTT(), tts: webSpeechTTS({ voice: 'Luciana' }), language: 'pt-BR' }),
     keyboard(), // hold Alt+M to talk, Esc to interrupt
 

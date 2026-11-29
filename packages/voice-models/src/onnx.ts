@@ -5,7 +5,7 @@ export type OnnxSession = {
   readonly inputNames: readonly string[]
   readonly outputNames: readonly string[]
   run(feeds: Record<string, OnnxTensor>): Promise<Record<string, OnnxTensor>>
-  release?(): Promise<void>
+  release?(): void | Promise<void>
 }
 
 export type OnnxRuntime = {
@@ -54,4 +54,40 @@ export function chunkText(text: string, max = 300): string[] {
   }
   if (current.trim()) out.push(current.trim())
   return out
+}
+
+/** Schedules an `onIdle` unload callback after all active operations finish and stay idle for `idleUnloadMs`. */
+export function createIdleUnloader(idleUnloadMs: number | undefined, onIdle: () => void | Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let activeOps = 0
+  const enabled = typeof idleUnloadMs === 'number' && Number.isFinite(idleUnloadMs) && idleUnloadMs > 0
+
+  const cancel = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+
+  const schedule = () => {
+    cancel()
+    if (!enabled || activeOps > 0) return
+    timer = setTimeout(() => {
+      timer = undefined
+      void onIdle()
+    }, idleUnloadMs)
+  }
+
+  return {
+    cancel,
+    schedule,
+    begin() {
+      activeOps++
+      cancel()
+    },
+    end() {
+      activeOps = Math.max(0, activeOps - 1)
+      schedule()
+    },
+  }
 }

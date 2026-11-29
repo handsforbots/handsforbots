@@ -62,28 +62,6 @@ describe('provider security', () => {
     vi.unstubAllGlobals()
   })
 
-  it('voskBrowserSTT stops microphone tracks when capture fails', async () => {
-    media.captureFail = true
-    const { voskBrowserSTT } = await import('../src/providers/vosk-browser.js')
-    const stt = voskBrowserSTT({
-      modelUrl: '/m',
-      load: async () => ({
-        createModel: async () => ({
-          terminate: vi.fn(),
-          KaldiRecognizer: class {
-            on = vi.fn()
-            acceptWaveformFloat = vi.fn()
-            retrieveFinalResult = vi.fn()
-            remove = vi.fn()
-          },
-        }),
-      }),
-    })
-    const handlers = { onEnd: vi.fn(), onError: vi.fn(), onFinal: vi.fn() }
-    await expect(stt.listen({ language: 'pt', continuous: true }, handlers)).rejects.toThrow('capture failed')
-    expect(media.tracks[0]!.stop).toHaveBeenCalled()
-  })
-
   it('httpSTT aborts an in-flight upload', async () => {
     const { httpSTT } = await import('../src/providers/http.js')
     let seenSignal: AbortSignal | undefined

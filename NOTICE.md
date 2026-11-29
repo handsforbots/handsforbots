@@ -30,9 +30,9 @@ Installed by the host app only when it uses the matching package or provider.
 | [Vue](https://vuejs.org) (`vue`) | Peer of `@handsforbots/vue` | MIT |
 | [CopilotKit](https://github.com/CopilotKit/CopilotKit) (`@copilotkit/react-core`) | Peer of `@handsforbots/copilotkit` | MIT |
 | [assistant-ui](https://github.com/assistant-ui/assistant-ui) (`@assistant-ui/react`) | Peer of `@handsforbots/assistant-ui` | MIT |
-| [vosk-browser](https://github.com/ccoreilly/vosk-browser) (`vosk-browser`) | Offline speech recognition in `voice` (`voskBrowserSTT`), loaded by the host | Apache-2.0 |
-| [ONNX Runtime Web](https://onnxruntime.ai) (`onnxruntime-web`) | Runs the Piper and Kokoro models of `voice-models` (`piperTTS`, `kokoroTTS`), passed by the host; `examples/voice-lab` | MIT |
-| [transformers.js](https://huggingface.co/docs/transformers.js) (`@huggingface/transformers`) | Text-to-speech pipelines adapted by `transformersTTS`, passed by the host | Apache-2.0 |
+| [ONNX Runtime Web](https://onnxruntime.ai) (`onnxruntime-web`) | Runs ONNX models in `voice-models` (`piperTTS`, `kokoroTTS`, `sileroVad`), passed by the host; `examples/voice-lab` | MIT |
+| [transformers.js](https://huggingface.co/docs/transformers.js) (`@huggingface/transformers`) | Speech pipelines adapted by `transformersTTS`, `whisperSTT`, and `whisperAligner`, passed by the host | Apache-2.0 |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Optional VAD v5 ONNX model loaded at runtime by the host in `voice-models` (`sileroVad`), not bundled | MIT |
 | [piper-wasm](https://github.com/diffusion-studio/piper-wasm) (`@diffusionstudio/piper-wasm`) | WebAssembly build of [piper-phonemize](https://github.com/rhasspy/piper-phonemize) and [espeak-ng](https://github.com/espeak-ng/espeak-ng) used by `espeakPhonemizer`, passed by the host; `examples/voice-lab` | The package declares MIT, but it compiles espeak-ng, which is GPL-3.0. H4B does not ship it: the app that loads it takes on the GPL terms |
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices), [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) | Speech models downloaded at runtime by `voice-models`, not bundled | Per voice (see each model card) / Apache-2.0 |
 | [OpenTelemetry](https://opentelemetry.io) (`@opentelemetry/api`) | Optional exporter of `semantic-event-observability` | Apache-2.0 |
@@ -61,7 +61,6 @@ Installed by the host app only when it uses the matching package or provider.
 | [Vite](https://vitejs.dev) (`vite`, `@vitejs/plugin-react`) | Example dev servers | MIT |
 | [OpenTelemetry JS](https://github.com/open-telemetry/opentelemetry-js) (`@opentelemetry/context-zone`, `@opentelemetry/exporter-metrics-otlp-http`, `@opentelemetry/exporter-trace-otlp-http`, `@opentelemetry/instrumentation`, `@opentelemetry/instrumentation-fetch`, `@opentelemetry/resources`, `@opentelemetry/sdk-metrics`, `@opentelemetry/sdk-trace-base`, `@opentelemetry/sdk-trace-web`, `@opentelemetry/semantic-conventions`) | Observability in `examples/vite` | Apache-2.0 |
 | [Rasa](https://rasa.com) 3.6 | Demo assistant (`examples/rasa`, Python dependencies in its `requirements*.txt`) | Apache-2.0 |
-| [vosk-server](https://github.com/alphacep/vosk-server) | Optional self-hosted speech recognition (`voskSTT`) | Apache-2.0 |
 | [Duckling](https://github.com/facebook/duckling) (`rasa/duckling` image), [nginx](https://nginx.org) | Containers of `examples/docker-compose.yml` | BSD-3-Clause / BSD-2-Clause |
 
 v1 bundled web-storage, EasySpeech, vosk-browser, Marked and others; they were removed with v1 (see the `v1-final` git tag).

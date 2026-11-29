@@ -21,7 +21,7 @@ The docs give ideas per package. They are illustrations, not the supported cases
 
 | Package | Import | Needs | Comes with | Capability |
 |---|---|---|---|---|
-| `core` | `createH4B`, `definePlugin`, `withConsent`, `pickVariant`, source helpers | — | `memory` | Kernel: conversation, actions, queue, router, interceptors, consent, sources |
+| `core` | `createH4B`, `definePlugin`, `withConsent`, `pickVariant`, `readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, `selectByDevice`, source helpers | — | `memory` | Kernel: conversation, actions, queue, router, interceptors, consent, sources, device capabilities |
 | `transport-agui` | `agui({ url \| agent, headers?, forwardedProps?, maxEventBytes? })` | `core` | `@ag-ui/core` | AG-UI agents (HTTP + SSE or an agent object) |
 | `transport-http` | `http(...)`, `universalLLM(...)`, `openAICompatible(...)` | `core` | — | Your HTTP API, the v1 UniversalLLM format, `/chat/completions` |
 | `transport-ai-sdk` | `aiSdk({ url, headers?, body?, fetch?, maxEventBytes?, maxResponseBytes? })` | `core` | — | A Vercel AI SDK UI message stream route |
@@ -32,8 +32,8 @@ The docs give ideas per package. They are illustrations, not the supported cases
 | `copilotkit` | `useCopilotKitBridge(opts)`, `<CopilotKitBridge />` | `core`, `react`; `@copilotkit/react-core` 1.77+, `react` 18+ | `transport-agui` | CopilotKit owns chat and agent; H4B adds actions, context, voice, menu |
 | `assistant-ui` | `useH4BAssistantRuntime(opts?)` | `core`, `react`; `@assistant-ui/react` 0.15+, `react` 18+ | — | assistant-ui draws the thread over any H4B transport |
 | `menu` | `menu({ commands, language?, sources?, ... })`, type `Command` | `core` | — | Direct commands without the LLM; typed input only from `sources` (default: chat surfaces, voice, shortcuts, `host`) |
-| `voice` | `voice({...})`, `webSpeechSTT`, `webSpeechTTS`, `httpSTT`, `httpTTS`, `websocketSTT`, `voskSTT`, `voskBrowserSTT`, `httpEndOfTurn`, `textEchoFilter`, `checkNoise`, `measureNoise`, `createLevelGate`; word timings: `splitWords`, `alignWords`, `estimateWords`, `parseWordVtt`, `toWordVtt` (also `/words`) | `core`; `vosk-browser` only for `voskBrowserSTT` | — | Speech in and out |
-| `voice-models` | `piperTTS`, `kokoroTTS`, `transformersTTS`, `workerTTS`, `serveTTS`, `whisperAligner`, `espeakPhonemizer`, `piperVoice`, `kokoroModel`, `huggingFace`, `fetchModel` | `core`, `voice`; the app supplies `onnxruntime-web`, a phonemizer build or `@huggingface/transformers` | — | Neural TTS in the page |
+| `voice` | `voice({...})`, `webSpeechSTT`, `webSpeechTTS`, `httpSTT`, `httpTTS` (incl. PCM16 `stream`), `websocketSTT`, `httpEndOfTurn`, `textEchoFilter`, `openMicrophone`, `resampleToWav`, `checkNoise`, `measureNoise`, `createLevelGate`, `readDeviceCapabilities`, `selectByDevice`; word timings: `splitWords`, `alignWords`, `estimateWords`, `parseWordVtt`, `toWordVtt` (also `/words`) | `core` | — | Speech in and out, pluggable VAD, `unload()` / `setProviders()` |
+| `voice-models` | `piperTTS`, `kokoroTTS`, `transformersTTS`, `workerTTS`, `serveTTS`, `whisperSTT`, `sileroVad`, `sileroVadModel`, `whisperAligner`, `espeakPhonemizer`, `piperVoice`, `kokoroModel`, `huggingFace`, `sourceUrls`, `orderModelSources`, `fetchModel` | `core`, `voice`; the app supplies `onnxruntime-web`, a phonemizer build or `@huggingface/transformers` | — | Neural STT, TTS, VAD, and alignment in the page |
 | `voice-effects` | `voiceEffects`, `presets`, `defineEffect`, `validateChain`, `toSSML`, `toFFmpeg` | — (`voice` optional, types only) | — | Effects chains for speech, also outside H4B |
 | `keyboard` | `keyboard({ talk?, interrupt?, palette?, target? })` | `core` (`voice` optional: the talk shortcut needs it) | — | Hold-to-talk, interrupt, palette event |
 | `inputs` | `camera(...)`, `files(...)`, `gui(...)`, `sensors(...)` | `core` | — | Camera, files, route (path only by default), selection and declarative HTML (both opt-in), idle, sensors |

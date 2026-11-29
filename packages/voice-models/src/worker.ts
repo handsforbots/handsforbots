@@ -1,4 +1,5 @@
 import type { LoadProgress, ProsodySupport, SpeakOptions, SpeechAudio, TextToSpeech, TtsTraceEvent } from '@handsforbots/voice'
+import { createIdleUnloader } from './onnx.js'
 
 /**
  * Runs a provider in a Web Worker, so synthesis (phonemizer and model) never
@@ -40,6 +41,8 @@ export type WorkerTTSOptions<Config = unknown> = {
   size?: number
   /** Prosody the provider applies, until the worker reports its own. */
   prosody?: ProsodySupport
+  /** Terminate the worker after this many milliseconds of inactivity. */
+  idleUnloadMs?: number
 }
 
 export type WorkerTextToSpeech = TextToSpeech & {
@@ -216,12 +219,16 @@ export function workerTTS<Config = unknown>(options: WorkerTTSOptions<Config>): 
   }
 
   const stop = (error: Error) => {
+    idle.cancel()
     if (worker) emit({ event: 'worker.terminated', worker: current, reason: error.message })
     worker?.terminate()
     worker = undefined
     waiting = undefined
     failAll(error)
   }
+
+  const terminate = () => stop(errorFrom({ name: 'AbortError', message: 'Speech worker terminated' }))
+  const idle = createIdleUnloader(options.idleUnloadMs, terminate)
 
   const start = (): TtsWorker => {
     if (worker) return worker
@@ -346,13 +353,22 @@ export function workerTTS<Config = unknown>(options: WorkerTTSOptions<Config>): 
       return prosody ?? options.prosody
     },
     isSupported: () => typeof Worker !== 'undefined' && typeof WebAssembly === 'object',
-    load: async (onProgress, signal) => void (await request({ type: 'load' }, signal, onProgress)),
-    async synthesize(text, { signal, ...speakOptions }) {
-      const audio = await request({ type: 'synthesize', text, options: speakOptions }, signal)
-      if (!audio) throw new Error('Speech worker returned no audio')
-      return audio
+    load: async (onProgress, signal) => {
+      idle.cancel()
+      await request({ type: 'load' }, signal, onProgress)
     },
-    terminate: () => stop(errorFrom({ name: 'AbortError', message: 'Speech worker terminated' })),
+    unload: () => terminate(),
+    async synthesize(text, { signal, ...speakOptions }) {
+      idle.begin()
+      try {
+        const audio = await request({ type: 'synthesize', text, options: speakOptions }, signal)
+        if (!audio) throw new Error('Speech worker returned no audio')
+        return audio
+      } finally {
+        idle.end()
+      }
+    },
+    terminate,
     trace(listener) {
       tracers.add(listener)
       return () => tracers.delete(listener)

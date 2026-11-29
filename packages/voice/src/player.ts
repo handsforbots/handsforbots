@@ -1,5 +1,7 @@
 import { SpeechError, type AudioPlayer, type Prosody, type ProsodySupport, type SpeechAudio } from './types.js'
 
+const LEAD_SECONDS = 0.03
+
 const PROSODY_LIMITS = {
   rate: { min: 0.25, max: 4 },
   pitch: { min: -24, max: 24 },
@@ -8,6 +10,36 @@ const PROSODY_LIMITS = {
 
 const finiteIn = (value: number, min: number, max: number): number | undefined =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : undefined
+
+function toFloat32Chunk(
+  chunk: Float32Array | Int16Array | Uint8Array,
+  carry: { byte?: number },
+): Float32Array {
+  if (chunk instanceof Float32Array) return chunk
+  if (chunk instanceof Int16Array) {
+    const samples = new Float32Array(chunk.length)
+    for (let i = 0; i < chunk.length; i++) samples[i] = chunk[i]! / 0x8000
+    return samples
+  }
+  let bytes = chunk
+  if (carry.byte !== undefined) {
+    const combined = new Uint8Array(chunk.byteLength + 1)
+    combined[0] = carry.byte
+    combined.set(chunk, 1)
+    carry.byte = undefined
+    bytes = combined
+  }
+  if (bytes.byteLength % 2 === 1) {
+    carry.byte = bytes[bytes.byteLength - 1]
+    bytes = bytes.subarray(0, bytes.byteLength - 1)
+  }
+  const count = bytes.byteLength / 2
+  const samples = new Float32Array(count)
+  if (count === 0) return samples
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2, true) / 0x8000
+  return samples
+}
 
 /** Keeps only finite prosody within the same bounds as `@handsforbots/voice-effects`. */
 export function clampProsody(prosody: Prosody = {}): Prosody {
@@ -123,6 +155,123 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
         const startedAt = ctx.currentTime
         play.onStart?.(() => Math.max(0, ctx.currentTime - startedAt))
       })
+    },
+    async playStream(stream, play) {
+      const ctx = ensure()
+      if (play.signal?.aborted) return
+      if (!(await running(ctx))) {
+        throw new SpeechError(
+          'output-blocked',
+          'Audio is blocked until the user interacts with the page (call voice.unlockAudio() in a click)',
+          'speak',
+        )
+      }
+      if (play.signal?.aborted) return
+
+      const playback = play.playbackRate ?? 1
+      const rate = Number.isFinite(playback) ? Math.min(16, Math.max(0.25, playback)) : 1
+      const gainDb = finiteIn(play.gainDb ?? 0, PROSODY_LIMITS.volume.min, PROSODY_LIMITS.volume.max) ?? 0
+      const gainValue = 10 ** (gainDb / 20)
+
+      let stopped = false
+      let streamDone = false
+      let pendingSources = 0
+      let nextEnd = 0
+      let firstStart: number | undefined
+      const carry: { byte?: number } = {}
+      const sources = new Set<() => void>()
+      const iterator = stream[Symbol.asyncIterator]()
+
+      let resolveDone: (() => void) | undefined
+      const donePromise = new Promise<void>((resolve) => {
+        resolveDone = resolve
+      })
+      const checkDone = () => {
+        if (stopped || (streamDone && pendingSources === 0)) resolveDone?.()
+      }
+      const releaseAll = () => {
+        if (stopped) return
+        stopped = true
+        live.delete(releaseAll)
+        for (const releaseSource of [...sources]) releaseSource()
+        sources.clear()
+        pendingSources = 0
+        void iterator.return?.().catch(() => {})
+        resolveDone?.()
+      }
+      live.add(releaseAll)
+      play.signal?.addEventListener('abort', releaseAll, { once: true })
+
+      try {
+        while (!stopped) {
+          const next = await Promise.race([
+            iterator.next(),
+            donePromise.then(() => ({ done: true as const, value: undefined })),
+          ])
+          if (stopped || next.done) break
+          const samples = toFloat32Chunk(next.value, carry)
+          if (samples.length === 0) continue
+
+          const buffer = ctx.createBuffer(1, samples.length, play.sampleRate)
+          buffer.getChannelData(0).set(samples)
+          const source = ctx.createBufferSource()
+          source.buffer = buffer
+          source.playbackRate.value = rate
+          const chain = play.effects?.connect(ctx, source) ?? { output: source }
+          const gain = ctx.createGain()
+          gain.gain.value = gainValue
+          chain.output.connect(gain).connect(output!)
+
+          let released = false
+          let tailTimer: ReturnType<typeof setTimeout> | undefined
+          const releaseSource = () => {
+            if (released) return
+            released = true
+            clearTimeout(tailTimer)
+            sources.delete(releaseSource)
+            try {
+              source.stop()
+            } catch {}
+            gain.disconnect()
+            chain.dispose?.()
+          }
+          sources.add(releaseSource)
+          pendingSources++
+
+          source.onended = () => {
+            if (!stopped) {
+              pendingSources = Math.max(0, pendingSources - 1)
+              if (chain.tail && chain.tail > 0) {
+                tailTimer = setTimeout(releaseSource, (chain.tail + 0.1) * 1000)
+              } else {
+                releaseSource()
+              }
+              checkDone()
+            }
+          }
+
+          const start = Math.max(nextEnd, ctx.currentTime + LEAD_SECONDS)
+          const duration = samples.length / play.sampleRate / rate
+          nextEnd = start + duration
+          source.start(start)
+          if (firstStart === undefined) {
+            firstStart = start
+            const origin = firstStart
+            play.onStart?.(() => Math.max(0, ctx.currentTime - origin))
+          }
+        }
+        streamDone = true
+        checkDone()
+        await donePromise
+      } catch (error) {
+        if (!stopped) {
+          releaseAll()
+          throw error
+        }
+      } finally {
+        play.signal?.removeEventListener('abort', releaseAll)
+        if (sources.size === 0) live.delete(releaseAll)
+      }
     },
     stop() {
       for (const release of [...live]) release()

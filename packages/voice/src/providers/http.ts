@@ -1,3 +1,4 @@
+import { encodeWav } from '../player.js'
 import {
   SpeechError,
   type ProsodySupport,
@@ -5,9 +6,11 @@ import {
   type SpeechAudio,
   type SpeechToText,
   type TextToSpeech,
+  type VadSession,
+  type VoiceActivityDetector,
 } from '../types.js'
 import { cleanTimedWords, parseWordVtt, type TimedWord } from '../words.js'
-import { closeStream, detectEndOfSpeech, openMicrophone } from './media.js'
+import { captureFloat, closeStream, detectEndOfSpeech, openMicrophone, resampleToWav } from './media.js'
 
 type Headers = Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
 
@@ -25,6 +28,16 @@ export type HttpSTTOptions = {
   name?: string
   /** Upload timeout in ms. Default 30000. */
   timeoutMs?: number
+  /** Specific microphone `deviceId` to capture from. */
+  deviceId?: string
+  /** Audio format uploaded to the endpoint. `'wav'` resamples before POST. Default `'raw'`. */
+  format?: 'raw' | 'wav'
+  /** Target sample rate in Hz when converting to WAV. Default 16000. */
+  sampleRate?: number
+  /** Optional maximum utterance duration in seconds when resampling to WAV. */
+  maxDurationSeconds?: number
+  /** Pluggable voice activity detector; captures Float32 frames and uploads WAV segments on speech end. */
+  vad?: VoiceActivityDetector
 }
 
 /**
@@ -33,14 +46,22 @@ export type HttpSTTOptions = {
  */
 export function httpSTT(options: HttpSTTOptions): SpeechToText {
   const parse = options.parse ?? ((json) => ({ text: json.text ?? '', confidence: json.confidence }))
+  const vad = options.vad
   return {
     name: options.name ?? 'http',
-    capabilities: { partials: false, continuous: true, offline: false },
+    capabilities: { partials: false, continuous: true, offline: false, audio: !!vad },
     remote: true,
-    isSupported: () =>
-      typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined',
+    isSupported: () => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false
+      if (vad) {
+        if (typeof AudioWorkletNode === 'undefined') return false
+        return vad.isSupported ? vad.isSupported() : true
+      }
+      return typeof MediaRecorder !== 'undefined'
+    },
+    unload: vad ? () => vad.unload?.() : undefined,
     async listen(listenOptions, handlers) {
-      const stream = await openMicrophone()
+      const stream = await (options.deviceId ? openMicrophone({ deviceId: options.deviceId }) : openMicrophone())
       const session = new AbortController()
       const timeoutMs = options.timeoutMs ?? 30_000
       const uploadSignal = () => {
@@ -48,6 +69,112 @@ export function httpSTT(options: HttpSTTOptions): SpeechToText {
         if (typeof AbortSignal.timeout === 'function') parts.push(AbortSignal.timeout(timeoutMs))
         return typeof AbortSignal.any === 'function' ? AbortSignal.any(parts) : session.signal
       }
+
+      const uploadBlob = async (blob: Blob, filename: string) => {
+        const body = new FormData()
+        body.append('audio', blob, filename)
+        body.append('language', listenOptions.language)
+        const response = await (options.fetch ?? fetch)(options.url, {
+          method: 'POST',
+          body,
+          headers: await resolveHeaders(options.headers),
+          signal: uploadSignal(),
+        })
+        if (!response.ok) throw new SpeechError('network', `STT endpoint responded ${response.status}`)
+        const { text, confidence } = parse(await response.json())
+        if (text?.trim()) handlers.onFinal(text.trim(), { confidence })
+      }
+
+      if (vad) {
+        let discarded = false
+        let ended = false
+        let continuous = listenOptions.continuous
+        let stopCapture: (() => Promise<void>) | undefined
+        let vadSession: VadSession | undefined
+        let pendingUploads = Promise.resolve()
+
+        const finish = async () => {
+          if (ended) return
+          ended = true
+          session.abort()
+          const stop = stopCapture
+          stopCapture = undefined
+          if (stop) await stop().catch(() => {})
+          const currentVad = vadSession
+          vadSession = undefined
+          if (currentVad) await Promise.resolve(currentVad.close()).catch(() => {})
+          closeStream(stream)
+          handlers.onEnd()
+        }
+
+        try {
+          vadSession = await vad.createSession({
+            onSpeechEnd(segment) {
+              if (discarded || ended) return
+              const wav = encodeWav(segment)
+              const job = pendingUploads.then(async () => {
+                if (discarded || ended) return
+                try {
+                  await uploadBlob(wav, 'speech.wav')
+                } catch (error) {
+                  if (!session.signal.aborted) {
+                    handlers.onError(
+                      error instanceof SpeechError ? error : new SpeechError('network', (error as Error)?.message),
+                    )
+                  }
+                }
+                if (!continuous && !discarded && !ended) await finish()
+              })
+              pendingUploads = job.catch(() => {})
+            },
+            onError(error) {
+              if (!session.signal.aborted) {
+                handlers.onError(
+                  error instanceof SpeechError ? error : new SpeechError('audio-capture', error.message),
+                )
+              }
+            },
+          })
+
+          stopCapture = await captureFloat(stream, (frame, sr) => {
+            if (discarded || ended) return
+            handlers.onAudio?.(frame, sr)
+            void Promise.resolve(vadSession?.push(frame, sr)).catch((error) => {
+              if (!session.signal.aborted) {
+                handlers.onError(
+                  error instanceof SpeechError ? error : new SpeechError('audio-capture', (error as Error)?.message),
+                )
+              }
+            })
+          })
+        } catch (error) {
+          if (vadSession) await Promise.resolve(vadSession.close()).catch(() => {})
+          closeStream(stream)
+          throw error
+        }
+
+        return {
+          stop() {
+            continuous = false
+            void (async () => {
+              const stop = stopCapture
+              stopCapture = undefined
+              if (stop) await stop().catch(() => {})
+              if (vadSession && !discarded && !ended) {
+                await Promise.resolve(vadSession.flush()).catch(() => {})
+              }
+              await pendingUploads
+              await finish()
+            })()
+          },
+          abort() {
+            discarded = true
+            session.abort()
+            void finish()
+          },
+        }
+      }
+
       let discarded = false
       let ended = false
       let continuous = listenOptions.continuous
@@ -71,18 +198,15 @@ export function httpSTT(options: HttpSTTOptions): SpeechToText {
           recorder.onstop = async () => {
             if (!discarded && chunks.length) {
               try {
-                const body = new FormData()
-                body.append('audio', new Blob(chunks, { type: recorder!.mimeType }), 'speech')
-                body.append('language', listenOptions.language)
-                const response = await (options.fetch ?? fetch)(options.url, {
-                  method: 'POST',
-                  body,
-                  headers: await resolveHeaders(options.headers),
-                  signal: uploadSignal(),
-                })
-                if (!response.ok) throw new SpeechError('network', `STT endpoint responded ${response.status}`)
-                const { text, confidence } = parse(await response.json())
-                if (text?.trim()) handlers.onFinal(text.trim(), { confidence })
+                const raw = new Blob(chunks, { type: recorder!.mimeType })
+                const audio =
+                  options.format === 'wav'
+                    ? await resampleToWav(raw, {
+                        sampleRate: options.sampleRate,
+                        maxDurationSeconds: options.maxDurationSeconds,
+                      })
+                    : raw
+                await uploadBlob(audio, options.format === 'wav' ? 'speech.wav' : 'speech')
               } catch (error) {
                 if (!session.signal.aborted)
                   handlers.onError(error instanceof SpeechError ? error : new SpeechError('network', (error as Error)?.message))
@@ -140,6 +264,8 @@ export type HttpTTSOptions = {
    * effects. `element`: an `<audio>` element plays it, without effects.
    */
   playback?: 'webaudio' | 'element'
+  /** When set, exposes `synthesizeStream` reading raw little-endian PCM16 chunks from `response.body`. */
+  stream?: { encoding: 'pcm-s16le'; sampleRate: number }
 }
 
 /**
@@ -190,6 +316,33 @@ export async function decodeAudio(bytes: ArrayBuffer): Promise<SpeechAudio> {
   return { samples, sampleRate: buffer.sampleRate }
 }
 
+async function* readBodyChunks(
+  body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader()
+  const onAbort = () => {
+    void reader.cancel().catch(() => {})
+  }
+  if (signal?.aborted) {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+    return
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    while (!signal?.aborted) {
+      const { done, value } = await reader.read()
+      if (done || signal?.aborted) break
+      if (value && value.byteLength > 0) yield value
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
 /** Cloud TTS through your backend; the voice plugin plays the returned audio. */
 export function httpTTS(options: HttpTTSOptions): TextToSpeech {
   let current: HTMLAudioElement | undefined
@@ -218,11 +371,25 @@ export function httpTTS(options: HttpTTSOptions): TextToSpeech {
     name: options.name ?? 'http',
     remote: true,
     prosody,
-    isSupported: () => typeof Audio !== 'undefined' || typeof OfflineAudioContext !== 'undefined',
+    isSupported: () =>
+      typeof Audio !== 'undefined' || typeof OfflineAudioContext !== 'undefined' || typeof AudioContext !== 'undefined',
     synthesize:
       options.playback === 'element'
         ? undefined
         : async (text, speakOptions) => readSpeech(await request(text, speakOptions)),
+    synthesizeStream:
+      options.stream && options.playback !== 'element'
+        ? async (text, speakOptions) => {
+            const response = await request(text, speakOptions)
+            if (!response.body) {
+              throw new SpeechError('synthesis-failed', 'TTS streaming response has no body', 'speak')
+            }
+            return {
+              sampleRate: options.stream!.sampleRate,
+              stream: readBodyChunks(response.body, speakOptions.signal),
+            }
+          }
+        : undefined,
     async speak(text, speakOptions) {
       const response = await request(text, speakOptions)
       const json = /json/i.test(response.headers.get('Content-Type') ?? '')

@@ -1,18 +1,69 @@
+import { encodeWav } from '../player.js'
 import { SpeechError } from '../types.js'
 
-export async function openMicrophone(): Promise<MediaStream> {
+export type OpenMicrophoneOptions = {
+  deviceId?: string
+  signal?: AbortSignal
+}
+
+export async function openMicrophone(options?: OpenMicrophoneOptions): Promise<MediaStream> {
+  if (options?.signal?.aborted) {
+    throw new SpeechError('aborted', 'Microphone request aborted')
+  }
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new SpeechError('not-supported', 'Microphone capture is not available')
   }
+  const audio: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    channelCount: 1,
+    ...(options?.deviceId ? { deviceId: { exact: options.deviceId } } : {}),
+  }
+  let stream: MediaStream
   try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      video: false,
-    })
+    stream = await navigator.mediaDevices.getUserMedia({ audio, video: false })
   } catch (error) {
     const name = (error as DOMException)?.name
-    if (name === 'NotAllowedError' || name === 'SecurityError') throw new SpeechError('not-allowed', 'Microphone permission denied')
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      throw new SpeechError('not-allowed', 'Microphone permission denied')
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      throw new SpeechError('audio-capture', (error as Error)?.message || 'Requested microphone not found')
+    }
     throw new SpeechError('audio-capture', (error as Error)?.message)
+  }
+  if (options?.signal?.aborted) {
+    closeStream(stream)
+    throw new SpeechError('aborted', 'Microphone request aborted')
+  }
+  return stream
+}
+
+/** Decodes an audio Blob/ArrayBuffer and resamples it to mono 16-bit PCM WAV. */
+export async function resampleToWav(
+  input: Blob | ArrayBuffer,
+  options?: { sampleRate?: number; maxDurationSeconds?: number },
+): Promise<Blob> {
+  const sampleRate = options?.sampleRate ?? 16000
+  const bytes = input instanceof ArrayBuffer ? input.slice(0) : await input.arrayBuffer()
+  const context = new AudioContext()
+  try {
+    const decoded = await context.decodeAudioData(bytes)
+    const duration =
+      options?.maxDurationSeconds !== undefined
+        ? Math.min(decoded.duration, options.maxDurationSeconds)
+        : decoded.duration
+    const length = Math.max(1, Math.ceil(duration * sampleRate))
+    const offline = new OfflineAudioContext(1, length, sampleRate)
+    const source = offline.createBufferSource()
+    source.buffer = decoded
+    source.connect(offline.destination)
+    source.start(0)
+    const rendered = await offline.startRendering()
+    return encodeWav({ samples: rendered.getChannelData(0), sampleRate })
+  } finally {
+    void context.close().catch(() => {})
   }
 }
 

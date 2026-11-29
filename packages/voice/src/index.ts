@@ -34,8 +34,7 @@ export {
 } from './providers/webspeech.js'
 export { httpSTT, httpTTS, decodeAudio, type HttpSTTOptions, type HttpTTSJsonReply, type HttpTTSOptions } from './providers/http.js'
 export { webAudioPlayer, planProsody, encodeWav, type ProsodyPlan, type WebAudioPlayerOptions } from './player.js'
-export { websocketSTT, voskSTT, type StreamingResult, type WebSocketSTTOptions } from './providers/websocket.js'
-export { voskBrowserSTT, type VoskBrowserModule, type VoskBrowserOptions } from './providers/vosk-browser.js'
+export { websocketSTT, type StreamingResult, type WebSocketSTTOptions } from './providers/websocket.js'
 export { httpEndOfTurn, type HttpEndOfTurnOptions } from './providers/end-of-turn.js'
 export { textEchoFilter, echoCoverage, type TextEchoFilterOptions } from './providers/echo.js'
 export {
@@ -44,8 +43,20 @@ export {
   detectEndOfSpeech,
   noiseFloorTracker,
   openMicrophone,
+  resampleToWav,
   speechThreshold,
+  type OpenMicrophoneOptions,
 } from './providers/media.js'
+export {
+  classifyDeviceTier,
+  matchesDevice,
+  readDeviceCapabilities,
+  selectByDevice,
+  type CapabilityChoice,
+  type DeviceCapabilities,
+  type DeviceRequirement,
+  type DeviceTier,
+} from '@handsforbots/core'
 export {
   assessNoise,
   checkNoise,

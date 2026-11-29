@@ -43,7 +43,7 @@ What the backend receives on the next request (context signals with `once: true`
 
 ```ts
 voice({
-  stt: webSpeechSTT(),            // or websocketSTT / voskSTT / voskBrowserSTT / httpSTT
+  stt: webSpeechSTT(),            // or websocketSTT / httpSTT (with optional vad, format: 'wav', deviceId) / whisperSTT (@handsforbots/voice-models)
   tts: webSpeechTTS(),
   mode: 'hands-free',              // open microphone
   endOfTurn: httpEndOfTurn({ url: '/api/end-of-turn' }), // optional
@@ -67,7 +67,7 @@ Contract: `{ name, input: 'text' | 'audio', historyTurns?, remote?, consent?, is
 
 - **Remote** (LiveKit turn-detector, a BERT classifier, a typed-decision model like Jev, or the app's LLM): `httpEndOfTurn({ url, headers?, parse?, historyTurns?, consent? })` POSTs `{ partial, history, language }` and reads `{ probability }` or `{ done }`. Put the model and its key on the server; never call a paid API from the browser.
 - **Local** (Smart Turn in ONNX via `onnxruntime-web`, a small text model): implement the contract; use `load()` to download on demand.
-- Audio providers need a recognizer with `capabilities.audio` (`websocketSTT`, `voskSTT`, `voskBrowserSTT`). **Web Speech exposes no audio**: with `webSpeechSTT`, use a text provider.
+- Audio providers need a recognizer with `capabilities.audio` (`websocketSTT`, `whisperSTT`, or `httpSTT` with a `vad` such as `sileroVad`). **Web Speech exposes no audio**: with `webSpeechSTT`, use a text provider.
 - Each remote call costs latency and money per pause; recommend it on by default in hands-free only if the app can afford it, and measure in the app's language (vendor numbers are not ours).
 
 ### Barge-in and speech

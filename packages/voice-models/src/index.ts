@@ -1,6 +1,8 @@
 export {
   huggingFace,
   sourceUrl,
+  sourceUrls,
+  orderModelSources,
   fetchModel,
   fetchJson,
   cacheStorage,
@@ -44,3 +46,11 @@ export {
   type WorkerTTSOptions,
   type WorkerTextToSpeech,
 } from './worker.js'
+export {
+  sileroVad,
+  sileroVadModel,
+  SILERO_VAD_SAMPLE_RATE,
+  SILERO_VAD_WINDOW_SAMPLES,
+  type SileroVadOptions,
+} from './vad.js'
+export { whisperSTT, type WhisperSTTOptions } from './whisper-stt.js'

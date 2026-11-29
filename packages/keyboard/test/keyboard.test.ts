@@ -30,6 +30,8 @@ function fakeVoice(mode: VoiceState['mode'] = 'push-to-talk', speaking = false) 
     checkNoise: vi.fn(async () => undefined),
     getSpeechPosition: () => undefined,
     wordsOf: () => [],
+    unload: vi.fn(async () => {}),
+    setProviders: vi.fn(async () => {}),
   } satisfies VoiceService
 }
 
