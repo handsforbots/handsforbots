@@ -7,6 +7,7 @@ import { Conversation } from './conversation.js'
 import { EventBus } from './events.js'
 import { createId } from './id.js'
 import { API_VERSION, PluginContext, purposeOf, type Plugin } from './plugin.js'
+import { isJsonValue, isPluginSlotKey, MAX_PLUGIN_SLOTS, type PluginSlot } from './plugin-state.js'
 import type {
   ActionInvocation,
   Events,
@@ -199,6 +200,9 @@ export class H4B {
       (attributes, reason) => {
         this.bus.emit('conversation.attributes', { attributes, reason })
       },
+      (key, value, reason) => {
+        this.bus.emit('plugin.state', { key, value, reason })
+      },
     )
     for (const action of options.actions ?? []) this.actions.register(action)
     this.input = { ...options.input }
@@ -335,7 +339,13 @@ export class H4B {
       const typed = this.conversation.messages.some((m) => m.role === 'user')
       if (this.running) return // the job saves when it ends
       if (stored && !typed) this.restoreFromStorage(stored)
-      else if (this.conversation.messages.length > 0) await this.persist()
+      else if (
+        this.conversation.messages.length > 0 ||
+        Object.keys(this.conversation.attributes).length > 0 ||
+        Object.keys(this.conversation.pluginStates).length > 0
+      ) {
+        await this.persist()
+      }
     } catch (error) {
       this.emit('error', { error, source: 'storage' })
     }
@@ -902,9 +912,76 @@ export class H4B {
     return exposure
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Persisted plugin slots (ADR 0024)                                        */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Returns a per-conversation persisted slot stored in `SessionSnapshot.plugins`
+   * (ADR 0024). Plugins should prefer `ctx.slot(key?)`, which defaults `key` to
+   * the plugin's name and cleans up subscriptions on dispose.
+   */
+  slot<T = unknown>(key: string): PluginSlot<T> {
+    const clear = () => {
+      if (!isPluginSlotKey(key)) {
+        this.emit('error', { error: new Error(`[h4b] invalid plugin slot key: ${key}`), source: 'plugin.state' })
+        return
+      }
+      if (this.conversation.clearPluginState(key) && (!this.running || !this.controller)) {
+        void this.persist()
+      }
+    }
+    return {
+      key,
+      get: () => this.conversation.getPluginState<T>(key),
+      set: (value) => {
+        if (!isPluginSlotKey(key)) {
+          this.emit('error', { error: new Error(`[h4b] invalid plugin slot key: ${key}`), source: 'plugin.state' })
+          return
+        }
+        if (value === undefined) {
+          clear()
+          return
+        }
+        if (!isJsonValue(value)) {
+          this.emit('error', {
+            error: new Error(`[h4b] plugin slot "${key}" value must be plain JSON-serializable data.`),
+            source: 'plugin.state',
+          })
+          return
+        }
+        if (
+          !Object.hasOwn(this.conversation.pluginStates, key) &&
+          Object.keys(this.conversation.pluginStates).length >= MAX_PLUGIN_SLOTS
+        ) {
+          this.emit('error', {
+            error: new Error(`[h4b] plugin slot limit (${MAX_PLUGIN_SLOTS}) reached; "${key}" was not saved.`),
+            source: 'plugin.state',
+          })
+          return
+        }
+        if (this.conversation.setPluginState(key, value) && (!this.running || !this.controller)) {
+          void this.persist()
+        }
+      },
+      clear,
+      subscribe: (listener) =>
+        this.bus.on('plugin.state', (event) => {
+          if (event.key === key) listener(event.value as T | undefined, event.reason)
+        }),
+    }
+  }
+
   /** Exposures belong to the conversation that was on screen, not to the one restored. */
   private restoreFromStorage(snapshot: unknown) {
-    const parsed = parseSessionSnapshot(snapshot)
+    const parsed = parseSessionSnapshot(snapshot, {
+      onRejectedPluginSlots: (keys) => {
+        this.emit('error', {
+          error: new Error(`[h4b] invalid plugin state slots left out: ${keys.join(', ')}`),
+          source: 'plugin.state',
+        })
+      },
+    })
     if (!parsed) {
       this.emit('error', { error: new Error('Invalid session snapshot was rejected.'), source: 'storage' })
       return

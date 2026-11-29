@@ -41,6 +41,23 @@ The summary is part of the conversation snapshot (`SessionSnapshot.memory`), so 
 
 Conversation attributes (`SessionSnapshot.attributes`, codes such as an experiment's variant) are stored, restored and reset the same way ([Experiments](./experiments.md)).
 
+Plugins that need their own per-conversation state use **`ctx.slot<T>(key?)`** (defaulting `key` to the plugin's name; hosts can also call `h4b.slot<T>(key)`). Slot values live in `SessionSnapshot.plugins`, so they inherit the exact same storage, encryption, key TTL, `persistence` consent, `storage.before` hooks, `tab-sync`, and `reset()` / expiration lifecycle as `messages`:
+
+```ts
+const topicPlugin = definePlugin({
+  name: 'topic-state',
+  apply(ctx) {
+    const slot = ctx.slot<{ active: string; seen: string[] }>()
+    slot.subscribe((value, reason) => {
+      // Called on 'set', 'clear', 'restored' (storage / tab-sync) and 'reset'.
+    })
+    // slot.get(), slot.set({ active: 'pricing', seen: ['intro'] }), slot.clear()
+  },
+})
+```
+
+Keys must match `/^[a-z][a-z0-9_.:-]{0,63}$/` (excluding prototype-pollution keys) and values must be plain JSON-serializable data (up to 64 slots, depth 32). Invalid writes emit `error` (`source: 'plugin.state'`) without breaking the turn. Because browser storage is untrusted input, plugins should validate the shape of `slot.get()` when reading.
+
 ```ts
 import { httpSummarizer, memory } from '@handsforbots/memory'
 

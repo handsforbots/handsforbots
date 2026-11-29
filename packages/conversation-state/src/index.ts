@@ -200,13 +200,10 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
     }
 
     const save = async () => {
-      // The kernel saves at the end of each job; changes made outside one are saved here.
+      // The kernel saves at the end of each job; changes made outside one go through `app.persist()`
+      // so `storage.before` hooks and the serialized save queue are respected.
       if (!persist || app.busy) return
-      try {
-        await app.get('storage')?.save(conversation.snapshot())
-      } catch (error) {
-        ctx.emit('error', { error, source: 'storage' })
-      }
+      await app.persist()
     }
 
     const commit = (before: StoredState, next: StoredState, result: UpdateResult, by: Writer, reason: 'update' | 'revert') => {

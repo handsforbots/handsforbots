@@ -234,4 +234,57 @@ describe('storage-local with consent', () => {
     await h4b.consent.set({ persistence: 'denied' })
     expect(methods.at(-1)).toBe('DELETE')
   })
+
+  it('encrypts plugin slots, invalidates them when the cookie key expires, and clears them on consent revoke', async () => {
+    const first = createH4B({
+      consent: { channel: false, initial: { persistence: true } },
+      plugins: [storageLocal()],
+    })
+    first.provide('transport', echo)
+    await first.start()
+    first.slot<{ active: string; seen: string[] }>('topic-state').set({ active: 'pricing', seen: ['intro'] })
+    await first.persist()
+
+    // Stored encrypted: plaintext plugin value does not appear in localStorage.
+    const raw = localStorage.getItem('h4b:conversation')
+    expect(raw).not.toBeNull()
+    expect(raw).not.toContain('pricing')
+    expect(raw).not.toContain('topic-state')
+
+    // Reload with valid cookie key restores slot and notifies subscriber.
+    const restoredEvents: Array<{ value: unknown; reason: string }> = []
+    const second = createH4B({
+      consent: { channel: false, initial: { persistence: true } },
+      plugins: [storageLocal()],
+    })
+    second.slot('topic-state').subscribe((value, reason) => restoredEvents.push({ value, reason }))
+    await second.start()
+    expect(second.slot('topic-state').get()).toEqual({ active: 'pricing', seen: ['intro'] })
+    expect(restoredEvents).toEqual([{ value: { active: 'pricing', seen: ['intro'] }, reason: 'restored' }])
+
+    // Simulate cookie key expiry -> reload starts with slot undefined (no stale state leaks).
+    document.cookie = 'h4b-key=; Max-Age=0; Path=/'
+    const afterExpiry = createH4B({
+      consent: { channel: false, initial: { persistence: true } },
+      plugins: [storageLocal()],
+    })
+    await afterExpiry.start()
+    expect(afterExpiry.slot('topic-state').get()).toBeUndefined()
+    expect(localStorage.getItem('h4b:conversation')).toBeNull()
+
+    // Save again, then revoke consent -> storage is wiped while in-memory slot stays; reload starts empty.
+    afterExpiry.slot('topic-state').set({ active: 'faq' })
+    await afterExpiry.persist()
+    expect(localStorage.getItem('h4b:conversation')).not.toBeNull()
+    await afterExpiry.consent.set({ persistence: false })
+    expect(localStorage.length).toBe(0)
+    expect(afterExpiry.slot('topic-state').get()).toEqual({ active: 'faq' })
+
+    const afterRevoke = createH4B({
+      consent: { channel: false, initial: { persistence: true } },
+      plugins: [storageLocal()],
+    })
+    await afterRevoke.start()
+    expect(afterRevoke.slot('topic-state').get()).toBeUndefined()
+  })
 })

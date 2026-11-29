@@ -1,5 +1,6 @@
 import { cleanAttributes } from './attributes.js'
 import { isCitation } from './citations.js'
+import { cleanPluginStates, isPlainObject } from './plugin-state.js'
 import type { AssistantMessage, Message, Part, SessionSnapshot, ToolCall, UserMessage } from './types.js'
 
 const ROLES = new Set(['user', 'assistant', 'tool'])
@@ -17,8 +18,16 @@ const MODALITIES = new Set([
 const PART_TYPES = new Set(['text', 'image', 'audio', 'video', 'file', 'data', 'source'])
 const MAX_SEEN_CALL_IDS = 1000
 
+export type ParseSessionSnapshotOptions = {
+  /** Called when `snapshot.plugins` is a plain object but one or more entries had an invalid key or non-JSON value. */
+  onRejectedPluginSlots?: (keys: string[]) => void
+}
+
 /** Validates an untrusted stored conversation before the kernel adopts it. */
-export function parseSessionSnapshot(value: unknown): SessionSnapshot | undefined {
+export function parseSessionSnapshot(
+  value: unknown,
+  options?: ParseSessionSnapshotOptions,
+): SessionSnapshot | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const raw = value as Record<string, unknown>
   if (typeof raw.threadId !== 'string' || !raw.threadId) return undefined
@@ -35,6 +44,13 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | undefine
     if (ids.length !== raw.seenCallIds.length) return undefined
     seenCallIds = ids.slice(-MAX_SEEN_CALL_IDS)
   }
+  let plugins: Record<string, unknown> | undefined
+  if (raw.plugins !== undefined) {
+    if (!isPlainObject(raw.plugins)) return undefined
+    const cleaned = cleanPluginStates(raw.plugins)
+    if (cleaned.rejected.length > 0) options?.onRejectedPluginSlots?.(cleaned.rejected)
+    if (Object.keys(cleaned.plugins).length > 0) plugins = { ...cleaned.plugins }
+  }
   const snapshot: SessionSnapshot = {
     threadId: raw.threadId,
     messages,
@@ -43,6 +59,7 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | undefine
     ...(raw.conversationState === undefined ? {} : { conversationState: raw.conversationState }),
     ...(raw.attributes === undefined ? {} : { attributes: cleanAttributes(raw.attributes) }),
     ...(seenCallIds?.length ? { seenCallIds } : {}),
+    ...(plugins ? { plugins } : {}),
   }
   return snapshot
 }

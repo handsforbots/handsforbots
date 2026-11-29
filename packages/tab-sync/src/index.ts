@@ -46,7 +46,7 @@ declare module '@handsforbots/core' {
 }
 
 type Envelope =
-  | { type: 'h4b:snapshot'; from: string; snapshot: SessionSnapshot }
+  | { type: 'h4b:snapshot'; from: string; snapshot: SessionSnapshot; clearedPlugins?: string[] }
   | { type: 'h4b:activity'; from: string; activity: TabActivity; at: number }
 
 /**
@@ -87,33 +87,56 @@ function sync(ctx: PluginContext, options: TabSyncOptions, channel: ChannelLike,
   let applying = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastSent = 0
+  const clearedPlugins = new Set<string>()
 
   const send = () => {
     timer = undefined
     lastSent = Date.now()
-    post({ type: 'h4b:snapshot', from: tabId, snapshot: ctx.app.conversation.snapshot() })
+    const cleared = clearedPlugins.size ? [...clearedPlugins] : undefined
+    clearedPlugins.clear()
+    post({
+      type: 'h4b:snapshot',
+      from: tabId,
+      snapshot: ctx.app.conversation.snapshot(),
+      ...(cleared ? { clearedPlugins: cleared } : {}),
+    })
   }
 
-  ctx.on('messages.changed', () => {
+  const scheduleSend = () => {
     if (applying || timer) return
     const wait = Math.max(0, throttle - (Date.now() - lastSent))
     timer = setTimeout(send, wait)
+  }
+
+  ctx.on('messages.changed', scheduleSend)
+  ctx.on('plugin.state', ({ key, reason }) => {
+    if (applying) return
+    if (reason === 'set') {
+      clearedPlugins.delete(key)
+      scheduleSend()
+    } else if (reason === 'clear') {
+      clearedPlugins.add(key)
+      scheduleSend()
+    }
   })
 
-  let deferred: SessionSnapshot | undefined
+  let deferred: { snapshot: SessionSnapshot; clearedPlugins?: string[] } | undefined
 
-  const apply = (incoming: SessionSnapshot) => {
+  const apply = (incoming: SessionSnapshot, cleared?: string[]) => {
     const local = ctx.app.conversation.snapshot()
     const sameThread = incoming.threadId === local.threadId
-    const next = sameThread
+    const plugins = sameThread ? mergePlugins(local.plugins, incoming.plugins, cleared) : incoming.plugins
+    const next: SessionSnapshot = sameThread
       ? {
           ...incoming,
           messages: merge(local.messages, incoming.messages),
           ...(local.seenCallIds || incoming.seenCallIds
             ? { seenCallIds: mergeSeenCallIds(local.seenCallIds, incoming.seenCallIds) }
             : {}),
+          ...(plugins ? { plugins } : {}),
         }
       : incoming
+    if (sameThread && !plugins) delete next.plugins
     applying = true
     try {
       ctx.app.conversation.restore(next)
@@ -121,27 +144,39 @@ function sync(ctx: PluginContext, options: TabSyncOptions, channel: ChannelLike,
       applying = false
     }
     // Tell the others if they are missing something we had.
-    if (next.messages.length > incoming.messages.length) send()
+    const incomingPluginCount = incoming.plugins ? Object.keys(incoming.plugins).length : 0
+    const nextPluginCount = next.plugins ? Object.keys(next.plugins).length : 0
+    if (next.messages.length > incoming.messages.length || nextPluginCount > incomingPluginCount) send()
   }
 
   const onMessage = ({ data }: { data: any }) => {
     if (!data || typeof data !== 'object' || data.type !== 'h4b:snapshot') return
     if (typeof data.from !== 'string' || data.from === tabId) return
-    const parsed = parseSessionSnapshot(data.snapshot)
+    const parsed = parseSessionSnapshot(data.snapshot, {
+      onRejectedPluginSlots: (keys) => {
+        ctx.emit('error', {
+          error: new Error(`[h4b] invalid plugin state slots left out: ${keys.join(', ')}`),
+          source: 'plugin.state',
+        })
+      },
+    })
     if (!parsed) {
       ctx.emit('error', { error: new Error('Invalid tab-sync snapshot was rejected.'), source: 'tab-sync' })
       return
     }
-    if (ctx.app.busy) deferred = parsed
-    else apply(parsed)
+    const cleared = Array.isArray(data.clearedPlugins)
+      ? data.clearedPlugins.filter((k: unknown): k is string => typeof k === 'string')
+      : undefined
+    if (ctx.app.busy) deferred = { snapshot: parsed, ...(cleared?.length ? { clearedPlugins: cleared } : {}) }
+    else apply(parsed, cleared)
   }
 
   ctx.on('turn.status', (status) => {
     if (!deferred || (status.phase !== 'done' && status.phase !== 'error' && status.phase !== 'aborted')) return
-    const snapshot = deferred
+    const pending = deferred
     deferred = undefined
     // Let the kernel finish its bookkeeping for the turn first.
-    setTimeout(() => !ctx.isDisposed && apply(snapshot), 0)
+    setTimeout(() => !ctx.isDisposed && apply(pending.snapshot, pending.clearedPlugins), 0)
   })
   channel.addEventListener('message', onMessage)
   ctx.onDispose(() => {
@@ -193,6 +228,19 @@ function notify(ctx: PluginContext, options: TabSyncOptions, channel: ChannelLik
     channel.removeEventListener('message', onMessage)
     if (recent.length) ctx.app.removeContext('tab-sync.activity')
   })
+}
+
+function mergePlugins(
+  local?: Record<string, unknown>,
+  incoming?: Record<string, unknown>,
+  cleared?: string[],
+): Record<string, unknown> | undefined {
+  if (!local && !incoming) return undefined
+  const merged: Record<string, unknown> = { ...(local ?? {}), ...(incoming ?? {}) }
+  for (const key of cleared ?? []) {
+    if (!incoming || !Object.hasOwn(incoming, key)) delete merged[key]
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined
 }
 
 function mergeSeenCallIds(local?: string[], incoming?: string[]): string[] {

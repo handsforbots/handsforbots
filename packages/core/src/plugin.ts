@@ -1,4 +1,5 @@
 import type { H4B } from './kernel.js'
+import type { PluginSlot } from './plugin-state.js'
 import type { StandardSchemaV1 } from './standard-schema.js'
 import type { Events, Hooks, Interceptor, Services } from './registry.js'
 import type { ActionDefinition, CaptureHandler, CaptureOptions, Matcher, Signal, SignalInput } from './types.js'
@@ -128,6 +129,22 @@ export class PluginContext {
 
   signal(input: SignalInput): Signal {
     return this.app.signal({ ...input, source: input.source ?? this.name })
+  }
+
+  /**
+   * Returns a per-conversation persisted slot stored in `SessionSnapshot.plugins`
+   * (ADR 0024). Defaults `key` to this plugin's name. Subscriptions registered
+   * through the returned slot are cleaned up automatically when the plugin is disposed.
+   */
+  slot<T = unknown>(key: string = this.name): PluginSlot<T> {
+    const base = this.app.slot<T>(key)
+    return {
+      key: base.key,
+      get: () => base.get(),
+      set: (value) => base.set(value),
+      clear: () => base.clear(),
+      subscribe: (listener) => this.track(base.subscribe(listener)),
+    }
   }
 
   /** Runs `setup` now; the returned cleanup runs when the plugin is disposed. */

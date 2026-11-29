@@ -143,4 +143,40 @@ describe('tab-sync', () => {
     await a.reset()
     await eventually(() => expect(seen.at(-1).kind).toBe('reset'))
   })
+
+  it('syncs plugin slots across tabs, merges concurrent keys on same thread, and propagates clear/reset', async () => {
+    const createChannel = bus()
+    const tabA = await createH4B({ threadId: 't1', memory: false, plugins: [tabSync({ createChannel, throttleMs: 0 })] }).start()
+    const tabB = await createH4B({ threadId: 't1', memory: false, plugins: [tabSync({ createChannel, throttleMs: 0 })] }).start()
+
+    const bEvents: Array<{ value: unknown; reason: string }> = []
+    tabB.slot('topic-state').subscribe((value, reason) => bEvents.push({ value, reason }))
+
+    // Set in Tab A -> synced to Tab B with 'restored'.
+    tabA.slot('topic-state').set({ active: 'billing' })
+    await eventually(() => expect(tabB.slot('topic-state').get()).toEqual({ active: 'billing' }))
+    expect(bEvents).toEqual([{ value: { active: 'billing' }, reason: 'restored' }])
+
+    // Concurrent writes to different plugin slots on same thread merge without clobbering.
+    tabA.slot('plugin-a').set({ from: 'A' })
+    tabB.slot('plugin-b').set({ from: 'B' })
+    await eventually(() => {
+      expect(tabA.slot('plugin-a').get()).toEqual({ from: 'A' })
+      expect(tabA.slot('plugin-b').get()).toEqual({ from: 'B' })
+      expect(tabB.slot('plugin-a').get()).toEqual({ from: 'A' })
+      expect(tabB.slot('plugin-b').get()).toEqual({ from: 'B' })
+    })
+
+    // Clear in Tab A -> cleared in Tab B.
+    tabA.slot('topic-state').clear()
+    await eventually(() => expect(tabB.slot('topic-state').get()).toBeUndefined())
+
+    // Reset in Tab A -> clears remaining slots in Tab B.
+    await tabA.reset('t2')
+    await eventually(() => {
+      expect(tabB.conversation.threadId).toBe('t2')
+      expect(tabB.slot('plugin-a').get()).toBeUndefined()
+      expect(tabB.slot('plugin-b').get()).toBeUndefined()
+    })
+  })
 })

@@ -1,6 +1,13 @@
 import { cleanAttributes, EMPTY_ATTRIBUTES, type ConversationAttributes } from './attributes.js'
 import { createId } from './id.js'
 import { applyPatch } from './patch.js'
+import {
+  cleanPluginStates,
+  EMPTY_PLUGIN_STATES,
+  isPlainObject,
+  type PluginSlotReason,
+  type PluginStates,
+} from './plugin-state.js'
 import type { AssistantMessage, JsonPatchOperation, Message, SessionSnapshot } from './types.js'
 
 const MAX_SEEN_CALL_IDS = 1000
@@ -19,12 +26,14 @@ export class Conversation {
   conversationState: unknown = undefined
   private _attributes: ConversationAttributes = EMPTY_ATTRIBUTES
   private _seenCallIds: string[] = []
+  private _plugins: PluginStates = EMPTY_PLUGIN_STATES
 
   constructor(
     threadId: string | undefined,
     private onMessages: (messages: Message[]) => void,
     private onState: (state: unknown) => void,
     private onAttributes: (attributes: ConversationAttributes, reason: 'set' | 'restored' | 'reset') => void = () => {},
+    private onPluginState: (key: string, value: unknown, reason: PluginSlotReason) => void = () => {},
   ) {
     this.threadId = threadId ?? createId('thread')
   }
@@ -48,6 +57,34 @@ export class Conversation {
     this.onAttributes(attributes, 'set')
   }
 
+  /** Persisted plugin slots (ADR 0024). Replaced, never mutated. */
+  get pluginStates(): PluginStates {
+    return this._plugins
+  }
+
+  getPluginState<T = unknown>(key: string): T | undefined {
+    return Object.hasOwn(this._plugins, key) ? (this._plugins[key] as T) : undefined
+  }
+
+  /** Low-level setter. Prefer `ctx.slot(key)` or `h4b.slot(key)`, which validate and persist. */
+  setPluginState(key: string, value: unknown): boolean {
+    if (value === undefined) return this.clearPluginState(key)
+    if (Object.hasOwn(this._plugins, key) && Object.is(this._plugins[key], value)) return false
+    this._plugins = Object.freeze({ ...this._plugins, [key]: value })
+    this.onPluginState(key, value, 'set')
+    return true
+  }
+
+  /** Low-level remover. Prefer `ctx.slot(key).clear()` or `h4b.slot(key).clear()`. */
+  clearPluginState(key: string): boolean {
+    if (!Object.hasOwn(this._plugins, key)) return false
+    const next = { ...this._plugins }
+    delete next[key]
+    this._plugins = Object.keys(next).length === 0 ? EMPTY_PLUGIN_STATES : Object.freeze(next)
+    this.onPluginState(key, undefined, 'clear')
+    return true
+  }
+
   restore(snapshot: SessionSnapshot) {
     this.threadId = snapshot.threadId
     this._messages = snapshot.messages
@@ -59,9 +96,19 @@ export class Conversation {
     this._seenCallIds = Array.isArray(snapshot.seenCallIds)
       ? snapshot.seenCallIds.filter((id): id is string => typeof id === 'string').slice(-MAX_SEEN_CALL_IDS)
       : this.collectCallIds(this._messages)
+    const prevPlugins = this._plugins
+    const nextPlugins = isPlainObject(snapshot.plugins) ? cleanPluginStates(snapshot.plugins).plugins : EMPTY_PLUGIN_STATES
+    this._plugins = nextPlugins
     this.onMessages(this._messages)
     this.onState(this._state)
     if (hadAttributes || Object.keys(this._attributes).length > 0) this.onAttributes(this._attributes, 'restored')
+    const keys = new Set([...Object.keys(prevPlugins), ...Object.keys(nextPlugins)])
+    for (const key of keys) {
+      const prevHas = Object.hasOwn(prevPlugins, key)
+      const nextHas = Object.hasOwn(nextPlugins, key)
+      if (prevHas && nextHas && Object.is(prevPlugins[key], nextPlugins[key])) continue
+      this.onPluginState(key, nextHas ? nextPlugins[key] : undefined, 'restored')
+    }
   }
 
   reset(threadId?: string) {
@@ -73,9 +120,14 @@ export class Conversation {
     const hadAttributes = Object.keys(this._attributes).length > 0
     this._attributes = EMPTY_ATTRIBUTES
     this._seenCallIds = []
+    const prevPlugins = this._plugins
+    this._plugins = EMPTY_PLUGIN_STATES
     this.onMessages(this._messages)
     this.onState(this._state)
     if (hadAttributes) this.onAttributes(this._attributes, 'reset')
+    for (const key of Object.keys(prevPlugins)) {
+      this.onPluginState(key, undefined, 'reset')
+    }
   }
 
   snapshot(): SessionSnapshot {
@@ -87,6 +139,7 @@ export class Conversation {
       ...(this.conversationState === undefined ? {} : { conversationState: this.conversationState }),
       ...(Object.keys(this._attributes).length === 0 ? {} : { attributes: this._attributes }),
       ...(this._seenCallIds.length === 0 ? {} : { seenCallIds: this._seenCallIds }),
+      ...(Object.keys(this._plugins).length === 0 ? {} : { plugins: { ...this._plugins } }),
     }
   }
 

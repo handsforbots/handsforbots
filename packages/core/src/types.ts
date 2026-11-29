@@ -380,6 +380,8 @@ export type SessionSnapshot = {
   attributes?: ConversationAttributes
   /** Action call ids already handled in this conversation (kernel deduplication). */
   seenCallIds?: string[]
+  /** Opaque JSON-serializable state per plugin (ADR 0024). Stored and restored with the conversation. */
+  plugins?: Record<string, unknown>
 }
 
 export type Storage = {

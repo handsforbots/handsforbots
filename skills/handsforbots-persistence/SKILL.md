@@ -33,6 +33,7 @@ createH4B({ plugins: [memory({ send: 30 })] }) // explicit instance replaces the
 - The summary is updated **before** each request (async `request.before`), so a slow `Summarizer` delays the turn that pushes old turns out. On failure it falls back to the local summary and emits `error` with source `memory`.
 - `keep` removes turns from the history (and the screen, and storage) after each job; with compaction it removes only summarized turns. `keep >= send` is enforced.
 - Conversation attributes (A/B variants, codes only) live in `SessionSnapshot.attributes`: stored, restored and cleared by `reset()` with the conversation (ADR 0017).
+- Custom plugin state lives in `SessionSnapshot.plugins` via `ctx.slot<T>(key?)` / `h4b.slot<T>(key)` (`get`, `set`, `clear`, `subscribe`; event `plugin.state` with `reason: 'set' | 'clear' | 'restored' | 'reset'`): inherits storage encryption, TTL, `persistence` consent, `storage.before`, `tab-sync` (merged per key on same thread), and `reset()` (ADR 0024). Never write plugin conversation state directly to `localStorage`/`sessionStorage`.
 - The summary lives in `SessionSnapshot.memory` and is stored with the conversation. `reset()` clears it.
 - `httpSummarizer` POSTs `{ previous, messages }` and expects `{ summary }`.
 - Transports no longer cap history themselves; `contextWindow` on `universalLLM` / `openAICompatible` is only an extra, optional cap.

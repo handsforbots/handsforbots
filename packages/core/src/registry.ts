@@ -1,5 +1,6 @@
 import type { ConversationAttributes, Exposure } from './attributes.js'
 import type { ConsentSnapshot } from './consent.js'
+import type { PluginSlotReason } from './plugin-state.js'
 import type {
   Confirmer,
   Message,
@@ -112,5 +113,7 @@ export interface Events {
   'conversation.attributes': { attributes: ConversationAttributes; reason: 'set' | 'restored' | 'reset' }
   /** `h4b.expose()`: someone saw a variant of an experiment. */
   'experiment.exposed': Exposure
+  /** A plugin's persisted conversation slot changed, was restored from storage, or was cleared on reset (ADR 0024). */
+  'plugin.state': { key: string; value: unknown; reason: PluginSlotReason }
   error: { error: unknown; source: string }
 }

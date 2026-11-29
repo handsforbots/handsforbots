@@ -56,7 +56,14 @@ export const storageBackend = definePlugin<BackendStorageOptions>({
       async load() {
         const snapshot = await base.load()
         if (!snapshot) return null
-        const parsed = parseSessionSnapshot(snapshot)
+        const parsed = parseSessionSnapshot(snapshot, {
+          onRejectedPluginSlots: (keys) => {
+            ctx.emit('error', {
+              error: new Error(`[h4b] invalid plugin state slots left out: ${keys.join(', ')}`),
+              source: 'plugin.state',
+            })
+          },
+        })
         if (!parsed) {
           ctx.emit('error', { error: new Error('Invalid session snapshot was rejected.'), source: 'storage-backend' })
           return null

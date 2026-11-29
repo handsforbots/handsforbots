@@ -66,10 +66,22 @@ export {
   type DeviceTier,
 } from './capabilities.js'
 export { Conversation } from './conversation.js'
+export {
+  cleanPluginStates,
+  EMPTY_PLUGIN_STATES,
+  isJsonValue,
+  isPlainObject,
+  isPluginSlotKey,
+  MAX_PLUGIN_SLOTS,
+  MAX_PLUGIN_STATE_DEPTH,
+  type PluginSlot,
+  type PluginSlotReason,
+  type PluginStates,
+} from './plugin-state.js'
 export { EventBus, type Listener } from './events.js'
 export { createId } from './id.js'
 export { JsonSchemaValidationError, validateJsonSchema } from './json-schema.js'
-export { parseSessionSnapshot } from './session-snapshot.js'
+export { parseSessionSnapshot, type ParseSessionSnapshotOptions } from './session-snapshot.js'
 export { applyPatch } from './patch.js'
 export { toJsonSchema, validate, ValidationError, type StandardSchemaV1 } from './standard-schema.js'
 export type {

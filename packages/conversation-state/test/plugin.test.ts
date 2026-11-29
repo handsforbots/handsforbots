@@ -212,6 +212,27 @@ describe('conversationState plugin', () => {
     expect(service.getState()).not.toBe(first)
     off()
   })
+
+  it('persists out-of-turn updates through h4b.persist() so storage.before hooks run', async () => {
+    const { h4b, service } = await setup(() => reply('ok'))
+    const saved: unknown[] = []
+    let hookRan = 0
+    h4b.provide('storage', {
+      load: () => null,
+      save: (snap) => {
+        saved.push(snap)
+      },
+      clear: () => {},
+    })
+    h4b.intercept('storage.before', (snap) => {
+      hookRan++
+      return snap
+    })
+    service.update({ ops: [{ op: 'set', section: 'topic', text: 'A' }] })
+    await h4b.persist()
+    expect(hookRan).toBeGreaterThanOrEqual(1)
+    expect(saved.length).toBeGreaterThanOrEqual(1)
+  })
 })
 
 export type { H4B }
