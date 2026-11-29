@@ -418,7 +418,7 @@ It needs a model exported with cross-attentions (the `_timestamped` repositories
 
 **In the widget.** `.captions` (part `captions`) has one `.word` per word with `data-state` and `data-quality`, `--progress` on the active one, and `data-status` on the box (`idle` in pauses and at the end). It is `aria-hidden`: screen readers read the message in the log. `widget({ captions: false })` turns it off.
 
-**Clock and pauses.** The clock is the player's: `webAudioPlayer` uses `AudioContext.currentTime` from the moment the sentence starts, so a suspended context stops the caption too. A custom `AudioPlayer` calls `onStart(clock)` from `play`; without it the page's clock counts from `play`. Barge-in, `interrupt()` and `cancelSpeech()` end the sentence as `interrupted`.
+**Clock and pauses.** The clock is the player's: `webAudioPlayer` uses `AudioContext.currentTime` from the moment the sentence starts, so a suspended context stops the caption too, and reports the effective `playbackRate` after effects (such as `varispeed`) run on the source so heard timings stay in sync. A custom `AudioPlayer` calls `onStart(clock, playbackRate?)` from `play`; without it the page's clock counts from `play`. Barge-in, `interrupt()` and `cancelSpeech()` end the sentence as `interrupted`.
 
 **Browsers.** `boundary` support depends on the browser and the voice: network voices in some browsers never fire it, and then the caption stays estimated. Our browser test covers Chromium; Edge, Safari and Firefox are not tested automatically.
 

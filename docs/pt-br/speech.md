@@ -419,7 +419,7 @@ Ele precisa de um modelo exportado com atenção cruzada (os repositórios `_tim
 
 **No widget.** `.captions` (part `captions`) tem um `.word` por palavra com `data-state` e `data-quality`, `--progress` na ativa e `data-status` na caixa (`idle` nas pausas e no fim). É `aria-hidden`: o leitor de tela lê a mensagem no histórico. `widget({ captions: false })` desliga.
 
-**Relógio e pausas.** O relógio é o do player: o `webAudioPlayer` usa o `AudioContext.currentTime` desde o início da frase, então um contexto suspenso para a legenda junto. Um `AudioPlayer` próprio chama `onStart(relógio)` no `play`; sem isso, o relógio da página conta desde o `play`. Barge-in, `interrupt()` e `cancelSpeech()` terminam a frase como `interrupted`.
+**Relógio e pausas.** O relógio é o do player: o `webAudioPlayer` usa o `AudioContext.currentTime` desde o início da frase, então um contexto suspenso para a legenda junto, e informa o `playbackRate` efetivo depois que os efeitos (como `varispeed`) rodam na fonte para manter os tempos ouvidos sincronizados. Um `AudioPlayer` próprio chama `onStart(relógio, playbackRate?)` no `play`; sem isso, o relógio da página conta desde o `play`. Barge-in, `interrupt()` e `cancelSpeech()` terminam a frase como `interrupted`.
 
 **Navegadores.** O `boundary` depende do navegador e da voz: vozes de rede de alguns navegadores nunca disparam o evento, e a legenda fica estimada. Nosso teste em navegador cobre o Chromium; Edge, Safari e Firefox não têm teste automatizado.
 

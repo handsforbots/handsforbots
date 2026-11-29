@@ -11,6 +11,11 @@ const PROSODY_LIMITS = {
 const finiteIn = (value: number, min: number, max: number): number | undefined =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : undefined
 
+const effectivePlaybackRate = (source: AudioBufferSourceNode, fallback: number): number => {
+  const value = source.playbackRate.value
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
 function toFloat32Chunk(
   chunk: Float32Array | Int16Array | Uint8Array,
   carry: { byte?: number },
@@ -114,8 +119,10 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
       const source = ctx.createBufferSource()
       source.buffer = buffer
       const playback = play.playbackRate ?? 1
-      source.playbackRate.value = Number.isFinite(playback) ? Math.min(16, Math.max(0.25, playback)) : 1
+      const baseRate = Number.isFinite(playback) ? Math.min(16, Math.max(0.25, playback)) : 1
+      source.playbackRate.value = baseRate
       const chain = play.effects?.connect(ctx, source) ?? { output: source }
+      const effectiveRate = effectivePlaybackRate(source, baseRate)
       const gain = ctx.createGain()
       const gainDb = finiteIn(play.gainDb ?? 0, PROSODY_LIMITS.volume.min, PROSODY_LIMITS.volume.max) ?? 0
       gain.gain.value = 10 ** (gainDb / 20)
@@ -153,7 +160,7 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
         play.signal?.addEventListener('abort', abort, { once: true })
         source.start()
         const startedAt = ctx.currentTime
-        play.onStart?.(() => Math.max(0, ctx.currentTime - startedAt))
+        play.onStart?.(() => Math.max(0, ctx.currentTime - startedAt), effectiveRate)
       })
     },
     async playStream(stream, play) {
@@ -218,6 +225,7 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
           source.buffer = buffer
           source.playbackRate.value = rate
           const chain = play.effects?.connect(ctx, source) ?? { output: source }
+          const effectiveRate = effectivePlaybackRate(source, rate)
           const gain = ctx.createGain()
           gain.gain.value = gainValue
           chain.output.connect(gain).connect(output!)
@@ -251,13 +259,13 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
           }
 
           const start = Math.max(nextEnd, ctx.currentTime + LEAD_SECONDS)
-          const duration = samples.length / play.sampleRate / rate
+          const duration = samples.length / play.sampleRate / effectiveRate
           nextEnd = start + duration
           source.start(start)
           if (firstStart === undefined) {
             firstStart = start
             const origin = firstStart
-            play.onStart?.(() => Math.max(0, ctx.currentTime - origin))
+            play.onStart?.(() => Math.max(0, ctx.currentTime - origin), effectiveRate)
           }
         }
         streamDone = true

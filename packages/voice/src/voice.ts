@@ -1579,8 +1579,13 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   const seconds = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000
 
   /** The chunk's words, as heard (playback rate) and placed in the message. */
-  const timingsOf = (text: string, prepared: Prepared, offset: number): WordTiming[] => {
-    const rate = prepared.plan.playbackRate > 0 ? prepared.plan.playbackRate : 1
+  const timingsOf = (text: string, prepared: Prepared, offset: number, playbackRate?: number): WordTiming[] => {
+    const rate =
+      typeof playbackRate === 'number' && Number.isFinite(playbackRate) && playbackRate > 0
+        ? playbackRate
+        : prepared.plan.playbackRate > 0
+          ? prepared.plan.playbackRate
+          : 1
     let words: WordTiming[]
     const audio = prepared.audio
     const heard = prepared.alignment?.units
@@ -1605,10 +1610,18 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     }))
   }
 
-  const wordRun = (text: string, prepared: Prepared, range: SpokenRange | undefined): WordRun => {
+  const initialRateOf = (prepared: Prepared): number => {
+    const base = prepared.plan.playbackRate > 0 ? prepared.plan.playbackRate : 1
+    if (!prepared.audio && !prepared.audioStream) return base
+    const speed = effects?.speed?.()
+    return typeof speed === 'number' && Number.isFinite(speed) && speed > 0 ? base * speed : base
+  }
+
+  const wordRun = (text: string, prepared: Prepared, range: SpokenRange | undefined) => {
     const offset = range?.from ?? 0
+    let rate = initialRateOf(prepared)
     const run = startWordRun({
-      words: timingsOf(text, prepared, offset),
+      words: timingsOf(text, prepared, offset, rate),
       provider: prepared.provider.name,
       range,
       offset,
@@ -1618,8 +1631,22 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     currentRun = run
     // A late alignment revises the words while they play.
     const late = prepared.alignment
-    if (late && !late.units) void late.done.then(() => late.units && run.revise(timingsOf(text, prepared, offset)))
-    return run
+    if (late && !late.units) void late.done.then(() => late.units && run.revise(timingsOf(text, prepared, offset, rate)))
+    return {
+      run,
+      onStart: (clock: () => number, effectiveRate?: number) => {
+        if (
+          typeof effectiveRate === 'number' &&
+          Number.isFinite(effectiveRate) &&
+          effectiveRate > 0 &&
+          Math.abs(effectiveRate - rate) > 1e-6
+        ) {
+          rate = effectiveRate
+          run.revise(timingsOf(text, prepared, offset, rate))
+        }
+        run.setClock(clock)
+      },
+    }
   }
 
   const willSpeakReplies = () => state.output === 'voice' || (state.output === 'auto' && state.lastInput === 'voice')
@@ -1664,8 +1691,8 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
           pausedForSpeech = true
           active.session.abort()
         }
-        run = wordRun(text, prepared, at)
-        const words = run
+        const tracking = wordRun(text, prepared, at)
+        run = tracking.run
         if (prepared.audioStream) {
           await player.playStream!(prepared.audioStream.stream, {
             effects,
@@ -1673,7 +1700,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
             gainDb: prepared.plan.gainDb,
             sampleRate: prepared.audioStream.sampleRate,
             signal: controller.signal,
-            onStart: (clock) => words.setClock(clock),
+            onStart: tracking.onStart,
           })
         } else if (prepared.audio) {
           await player.play(prepared.audio, {
@@ -1681,10 +1708,10 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
             playbackRate: prepared.plan.playbackRate,
             gainDb: prepared.plan.gainDb,
             signal: controller.signal,
-            onStart: (clock) => words.setClock(clock),
+            onStart: tracking.onStart,
           })
         } else {
-          await prepared.provider.speak!(text, { ...prepared.options, onProgress: (event) => words.progress(event) })
+          await prepared.provider.speak!(text, { ...prepared.options, onProgress: (event) => run!.progress(event) })
         }
         const interrupted = controller.signal.aborted
         run.end(interrupted ? 'interrupted' : 'done')

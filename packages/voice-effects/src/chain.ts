@@ -135,6 +135,10 @@ export type RenderOptions = {
   playbackRate?: number
 }
 
+/** Combined playback speed multiplier of the active effects (1 when unchanged). */
+const effectSpeed = (effects: ResolvedEffect[]): number =>
+  effects.reduce((speed, { definition, params }) => speed * (definition.speed?.(params) ?? 1), 1)
+
 /** Renders `audio` through the chain, offline, tails included. */
 export async function renderEffects(
   audio: SpeechAudio,
@@ -143,12 +147,9 @@ export async function renderEffects(
 ): Promise<SpeechAudio> {
   const processed = processSamples(audio, effects)
   const { sampleRate } = processed
-  let speed = options.playbackRate ?? 1
+  const speed = (options.playbackRate ?? 1) * effectSpeed(effects)
   let tail = 0.2
-  for (const { definition, params } of effects) {
-    speed *= definition.speed?.(params) ?? 1
-    tail += definition.tail?.(params) ?? 0
-  }
+  for (const { definition, params } of effects) tail += definition.tail?.(params) ?? 0
   const length = Math.ceil((processed.samples.length / sampleRate / speed + tail) * sampleRate)
   const context = options.createContext?.(length, sampleRate) ?? new OfflineAudioContext(1, length, sampleRate)
   const buffer = context.createBuffer(1, Math.max(1, processed.samples.length), sampleRate)
@@ -213,6 +214,7 @@ export function voiceEffects(initial: EffectChain | PresetName = 'clean', option
     prosody: () => ({ ...chain.prosody }),
     process: (audio) => processSamples(audio, activeEffects(chain, registry)),
     connect: (context, source) => connectEffects(context, source, activeEffects(chain, registry)),
+    speed: () => effectSpeed(activeEffects(chain, registry)),
     get: () => copy(chain),
     set(next) {
       chain = checked(resolveChain(next))

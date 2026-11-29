@@ -89,6 +89,9 @@ describe('voiceEffects', () => {
     src.playbackRate.value = 2
     const instance = fx.connect(context, src)
     expect(src.playbackRate.value).toBe(3)
+    expect(fx.speed!()).toBeCloseTo(1.5, 5)
+    fx.update(0, { bypass: true })
+    expect(fx.speed!()).toBe(1)
     expect(instance.tail).toBeCloseTo(2 + 0.1 * (Math.log(0.001) / Math.log(0.5)), 5)
     const lfos = created.filter((n) => n.kind === 'oscillator')
     expect(lfos).toHaveLength(2)

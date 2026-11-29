@@ -245,6 +245,8 @@ export type SpeechEffects = {
   process?(audio: SpeechAudio): SpeechAudio
   /** Wires the effects after `source`; may change `source.playbackRate`. */
   connect(context: BaseAudioContext, source: AudioBufferSourceNode): EffectsInstance
+  /** Speed multiplier applied by the effects (e.g. `varispeed`), when known before `connect`. */
+  speed?(): number
   /** Called when the effects change (so `state.effects` follows `name`). */
   subscribe?(listener: () => void): () => void
 }
@@ -259,9 +261,10 @@ export type PlayOptions = {
   /**
    * Called when the sound starts, with a clock: seconds heard since then
    * (`webAudioPlayer`: `AudioContext.currentTime`, so it stops while the
-   * context is suspended). Word timings follow it (ADR 0020).
+   * context is suspended), and optionally the effective playback rate after
+   * effects ran on the source. Word timings follow it (ADR 0020).
    */
-  onStart?(clock: () => number): void
+  onStart?(clock: () => number, playbackRate?: number): void
 }
 
 export type PlayStreamOptions = Omit<PlayOptions, 'effects'> & {

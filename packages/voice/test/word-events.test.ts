@@ -45,7 +45,7 @@ const scriptedTransport = (replies: { text: string; messageId: string }[]): Tran
 const waitForIdle = (h4b: H4B) => eventually(() => expect(h4b.get('voice')!.getState().speaking).toBe(false))
 
 /** A player whose clock the test moves by hand. */
-function clockedPlayer(options: { callsOnStart?: boolean } = {}) {
+function clockedPlayer(options: { callsOnStart?: boolean; effectiveRate?: (play: PlayOptions) => number | undefined } = {}) {
   let time = 0
   const plays: { audio: SpeechAudio; options: PlayOptions; finish(): void }[] = []
   const player: AudioPlayer = {
@@ -55,7 +55,7 @@ function clockedPlayer(options: { callsOnStart?: boolean } = {}) {
       return new Promise((resolve) => {
         plays.push({ audio, options: play, finish: resolve })
         play.signal?.addEventListener('abort', () => resolve(), { once: true })
-        if (options.callsOnStart !== false) play.onStart?.(() => time)
+        if (options.callsOnStart !== false) play.onStart?.(() => time, options.effectiveRate?.(play))
       })
     },
     stop: vi.fn(),
@@ -157,6 +157,59 @@ describe('voice.word', () => {
       ['mundo.', 0.4, 0.8, 'measured', 'model'],
     ])
     await playAll(clock, 2)
+    await waitForIdle(h4b)
+  })
+
+  it('scales word timings by effects.speed() (e.g. varispeed) from the initial chunk without a redundant revise', async () => {
+    const clock = clockedPlayer({ effectiveRate: (play) => (play.playbackRate ?? 1) * 1.2 })
+    const tts = model((text) =>
+      text.includes('Olá') ? [{ text: 'olá', start: 0, end: 1.2 }, { text: 'mundo', start: 1.2, end: 2.4 }] : undefined,
+    )
+    const { h4b, events } = await setup({ ...tts, prosody: {} }, clock.player, [reply('Olá mundo.', 'm1')])
+    h4b.get('voice')!.setEffects({
+      name: 'fast',
+      speed: () => 1.2,
+      connect: (_, source) => {
+        source.playbackRate.value *= 1.2
+        return { output: source }
+      },
+    })
+    await h4b.ask('oi')
+    await eventually(() => expect(clock.plays).toHaveLength(1))
+    const chunks = events.filter((e) => e.phase === 'chunk')
+    expect(chunks).toHaveLength(1)
+    if (chunks[0]!.phase !== 'chunk') throw new Error('chunk')
+    expect(chunks[0]!.words[0]!.start).toBeCloseTo(0)
+    expect(chunks[0]!.words[0]!.end).toBeCloseTo(1)
+    expect(chunks[0]!.words[1]!.start).toBeCloseTo(1)
+    expect(chunks[0]!.words[1]!.end).toBeCloseTo(2)
+    await playAll(clock, 1)
+    await waitForIdle(h4b)
+  })
+
+  it('revises word timings when effects change source.playbackRate without declaring speed()', async () => {
+    const clock = clockedPlayer({ effectiveRate: () => 2 })
+    const tts = model((text) =>
+      text.includes('Olá') ? [{ text: 'olá', start: 0.2, end: 1.0 }, { text: 'mundo', start: 1.0, end: 2.0 }] : undefined,
+    )
+    const { h4b, events } = await setup({ ...tts, prosody: {} }, clock.player, [reply('Olá mundo.', 'm1')])
+    h4b.get('voice')!.setEffects({
+      name: 'custom-speed',
+      connect: (_, source) => {
+        source.playbackRate.value *= 2
+        return { output: source }
+      },
+    })
+    await h4b.ask('oi')
+    await eventually(() => expect(events.filter((e) => e.phase === 'chunk')).toHaveLength(2))
+    const revised = events.filter((e) => e.phase === 'chunk')[1]!
+    if (revised.phase !== 'chunk') throw new Error('chunk')
+    expect(revised.revised).toBe(true)
+    expect(revised.words.map((w) => [w.text, w.start, w.end])).toEqual([
+      ['Olá', 0.1, 0.5],
+      ['mundo.', 0.5, 1.0],
+    ])
+    await playAll(clock, 1)
     await waitForIdle(h4b)
   })
 

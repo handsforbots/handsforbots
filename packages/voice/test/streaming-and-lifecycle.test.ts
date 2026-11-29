@@ -154,6 +154,71 @@ describe('webAudioPlayer.playStream', () => {
     await done
   })
 
+  it('uses the post-effects playbackRate for stream chunk scheduling and reports it to onStart', async () => {
+    const { ctx, scheduled } = createFakeStreamAudioContext()
+    const player = webAudioPlayer({ context: ctx })
+
+    async function* chunks(): AsyncGenerator<Float32Array> {
+      yield new Float32Array([0.1, 0.2, 0.3, 0.4]) // 4 samples @ 1000Hz = 0.004s at 1x, 0.002s at 2x
+      yield new Float32Array([0.5, 0.6, 0.7, 0.8])
+    }
+
+    let reportedRate: number | undefined
+    const done = player.playStream!(chunks(), {
+      sampleRate: 1000,
+      playbackRate: 1,
+      effects: {
+        name: 'double',
+        connect: (_, source) => {
+          source.playbackRate.value *= 2
+          return { output: source }
+        },
+      },
+      onStart: (_clock, rate) => {
+        reportedRate = rate
+      },
+    })
+
+    await vi.waitUntil(() => scheduled.length === 2)
+    expect(reportedRate).toBeCloseTo(2, 5)
+    expect(scheduled[0]!.playbackRate).toBeCloseTo(2, 5)
+    expect(scheduled[0]!.startAt).toBeCloseTo(1.03, 5)
+    // 4 samples / 1000Hz / 2x = 0.002s (not 0.004s)
+    expect(scheduled[1]!.startAt).toBeCloseTo(1.032, 5)
+
+    for (const s of scheduled) s.finish()
+    await done
+  })
+
+  it('reports the post-effects playbackRate in webAudioPlayer.play onStart', async () => {
+    const { ctx, scheduled } = createFakeStreamAudioContext()
+    const player = webAudioPlayer({ context: ctx })
+
+    let reportedRate: number | undefined
+    const done = player.play(
+      { samples: new Float32Array([0.1, 0.2]), sampleRate: 1000 },
+      {
+        playbackRate: 2,
+        effects: {
+          name: 'varispeed',
+          connect: (_, source) => {
+            source.playbackRate.value *= 1.2
+            return { output: source }
+          },
+        },
+        onStart: (_clock, rate) => {
+          reportedRate = rate
+        },
+      },
+    )
+
+    await vi.waitUntil(() => scheduled.length === 1)
+    expect(scheduled[0]!.playbackRate).toBeCloseTo(2.4, 5)
+    expect(reportedRate).toBeCloseTo(2.4, 5)
+    scheduled[0]!.finish()
+    await done
+  })
+
   it('stops all scheduled sources immediately on signal abort', async () => {
     const { ctx, scheduled } = createFakeStreamAudioContext()
     const player = webAudioPlayer({ context: ctx })
