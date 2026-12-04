@@ -53,9 +53,11 @@ export type SpeechLoadStart = 'eager' | 'idle' | 'first-use' | 'manual'
  * Speech while the preferred provider is not ready. `fallback` (default): the
  * next ready provider in the list speaks (the browser's voice, for instance).
  * `wait`: speech waits for the download in progress. `silent`: replies are
- * not spoken until it is ready.
+ * not spoken until it is ready. `hold`: while replies would be spoken and the
+ * model is downloading, the kernel queue is paused (`ctx.pause('voice')`), so
+ * text and speech come out together once it is ready.
  */
-export type SpeechWhileLoading = 'fallback' | 'wait' | 'silent'
+export type SpeechWhileLoading = 'fallback' | 'wait' | 'silent' | 'hold'
 
 export type SpeechLoading = { start?: SpeechLoadStart; whileLoading?: SpeechWhileLoading }
 
@@ -1384,7 +1386,8 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         meanwhile(other ? 'fallback' : 'silent', other?.name)
         return other
       }
-      case 'wait': {
+      case 'wait':
+      case 'hold': {
         // Only a download in progress is waited for: with `manual`, nothing speaks before `loadSpeech()`.
         const running = loads.get(first)
         meanwhile(running ? 'wait' : 'silent')
@@ -1650,6 +1653,30 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   }
 
   const willSpeakReplies = () => state.output === 'voice' || (state.output === 'auto' && state.lastInput === 'voice')
+
+  /*
+   * `whileLoading: 'hold'`: the kernel queue waits while replies would be
+   * spoken and the preferred model is downloading. A failed model passes to
+   * the next one without letting a job through (`unloaded` + `loadingWanted`).
+   */
+  let releaseHold: (() => void) | undefined
+  const syncHold = () => {
+    if (whileLoading !== 'hold') return
+    const first = preferred()
+    const status = first && statusOf(first).state
+    const want =
+      !disposed &&
+      willSpeakReplies() &&
+      (status === 'loading' || (status === 'unloaded' && loadingWanted))
+    if (want && !releaseHold) releaseHold = ctx.pause('voice')
+    else if (!want && releaseHold) {
+      const release = releaseHold
+      releaseHold = undefined
+      release()
+    }
+  }
+  listeners.add(syncHold)
+  syncHold()
 
   const speakChunk = (text: string, onSpoken?: () => void, at?: SpokenRange): Promise<void> => {
     if (!preferred() || !text.trim()) {

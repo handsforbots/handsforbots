@@ -103,6 +103,8 @@ export type H4BSnapshot = {
   queued: Signal[]
   /** The input policy in force. */
   input: InputOptions
+  /** Who is holding the queue (`h4b.pause()`), in order; empty when it runs. */
+  paused: string[]
 }
 
 /** The job being processed, as far as interruption and resumption need it. */
@@ -161,6 +163,8 @@ export class H4B {
   private contextSignals = new Map<string, Signal>()
   private queue: Job[] = []
   private running = false
+  /** Open pauses (`pause()`), each with its reason. */
+  private holds = new Map<symbol, string>()
   private controller?: AbortController
   private current?: Current
   private input: InputOptions
@@ -547,6 +551,7 @@ export class H4B {
       turn: this.turn,
       queued: this.queue.flatMap((job) => (job.kind === 'signal' ? [job.signal] : [])),
       input: this.input,
+      paused: [...this.holds.values()],
     }
     return this.snapshotCache
   }
@@ -561,6 +566,32 @@ export class H4B {
 
   get busy(): boolean {
     return this.running
+  }
+
+  /** Someone is holding the queue (`pause()`): queued jobs wait. */
+  get paused(): boolean {
+    return this.holds.size > 0
+  }
+
+  /**
+   * Holds the queue: the job running now finishes, and turns, `runAction`
+   * and `push` wait in order until every pause is released. Returns the
+   * release (calling it again does nothing). Pauses add up: with several,
+   * the queue runs once the last one is released. `reason` shows in
+   * `getSnapshot().paused` and on `queue.paused` (default `app`).
+   */
+  pause(reason = 'app'): () => void {
+    const key = Symbol(reason)
+    this.holds.set(key, reason)
+    if (this.holds.size === 1) this.emit('queue.paused', { paused: true, reasons: [reason] })
+    this.invalidate()
+    return () => {
+      if (!this.holds.delete(key)) return
+      this.invalidate()
+      if (this.holds.size > 0) return
+      this.emit('queue.paused', { paused: false, reasons: [] })
+      void this.drain()
+    }
   }
 
   private invalidate() {
@@ -1018,7 +1049,7 @@ export class H4B {
     this.running = true
     this.invalidate()
     try {
-      while (this.queue.length > 0) {
+      while (this.queue.length > 0 && this.holds.size === 0) {
         const job = this.queue.shift()!
         this.current = { kind: job.kind, signal: job.kind === 'signal' ? job.signal : undefined, output: false }
         this.invalidate()

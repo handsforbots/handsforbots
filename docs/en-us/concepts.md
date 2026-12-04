@@ -88,6 +88,23 @@ h4b.interrupt()                                                  // stop the rep
 h4b.abort()                                                      // cancel the running turn, touching nothing
 ```
 
+### Pausing the queue
+
+`h4b.pause(reason?)` holds the queue: the running job finishes, and the turns, `runAction` calls and pushes that follow wait until the pause is released. That includes the text of replies, not only the voice. The call returns the release. Pauses add up, and the queue runs again only once the last one is released. Plugins use `ctx.pause()`, which is released on dispose. What triggers the release (a dialog, a gesture, consent) is up to the app.
+
+```ts
+const release = h4b.pause('dialog') // the greeting and replies wait
+okButton.onclick = () => {
+  h4b.get('voice')?.unlockAudio() // Safari: audio plays only after a gesture
+  release()
+}
+h4b.paused                // true while any pause is held
+h4b.getSnapshot().paused  // ['dialog'], plus 'voice' with whileLoading: 'hold'
+h4b.on('queue.paused', ({ paused, reasons }) => {})
+```
+
+With `voice({ load: { whileLoading: 'hold' } })`, the voice also pauses the queue while its model downloads and replies would be spoken. If the app releases before the model is ready, the queue keeps waiting for it ([Speech](./speech.md)). With the queue paused, `busy` is `false`. Typed messages wait in the queue (`queued`), and `ask()`'s `timeout` counts the paused time ([ADR 0025](../adr/0025-pausa-da-fila.md)).
+
 ## Plugins and services
 
 The kernel is small; everything else is a plugin: `{ name, inject, provides, config, apply(ctx, config) }`. Plugins **provide services** under stable keys (`transport`, `storage`, `voice`, `menu`, `camera`…) and may **inject** others (they mount after their dependencies). Everything a plugin registers through `ctx` (listeners, services, actions, matchers, interceptors, effects) is undone when it is disposed, so plugins can be mounted and removed at runtime (`h4b.use(plugin)`). See [Writing plugins](./writing-plugins.md).

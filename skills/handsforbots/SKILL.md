@@ -78,6 +78,7 @@ React/Vue: `useContextSignal(key, value)`. Declarative HTML (`data-h4b-context`,
 | Deliver stimuli outside a turn (server push, "report ready") | `await h4b.push([...])` |
 | Stop the reply, keeping what was shown (stop button, barge-in) | `h4b.interrupt()` |
 | Cancel the running turn / clear the queue | `h4b.abort()` / `h4b.abort({ clearQueue: true })` |
+| Hold the bot (text included) until something happens, e.g. a Safari audio dialog | `const release = h4b.pause('dialog')`, then `release()`; pauses add up; with `voice({ load: { whileLoading: 'hold' } })` the queue also waits for the speech model |
 | New conversation, clear storage | `await h4b.reset()` |
 | Observe | `h4b.on(event, fn)`, `await h4b.when(event, predicate, { timeout })` |
 | Transform or veto | `h4b.intercept('signal.before' | 'request.before' | 'action.before' | 'stimulus.before' | 'storage.before' | 'interrupt.before', fn)` |

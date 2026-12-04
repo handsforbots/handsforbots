@@ -115,6 +115,7 @@ voice({
 | `'fallback'` (padrão) | o próximo provedor pronto da lista fala (em geral `webSpeechTTS`), e o modelo assume frase a frase quando fica pronto |
 | `'wait'` | a fala espera um download em andamento (a resposta aparece na tela). Sem nada baixando (`manual` antes do `loadSpeech()`), nada é dito |
 | `'silent'` | o bot não fala até o modelo ficar pronto |
+| `'hold'` | enquanto as respostas seriam faladas e o modelo baixa, a fila do kernel fica pausada (`ctx.pause('voice')`). Texto e fala saem juntos quando ele fica pronto, e um modelo que falha passa ao próximo sem soltar a fila. Uma pausa do app (`h4b.pause()`) liberada antes continua esperando o modelo ([Conceitos](./concepts.md#pausar-a-fila)) |
 
 Estado e controle:
 

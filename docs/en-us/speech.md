@@ -114,6 +114,7 @@ voice({
 | `'fallback'` (default) | the next ready provider in the list speaks (usually `webSpeechTTS`), then the model takes over sentence by sentence once it is ready |
 | `'wait'` | speech waits for a download in progress (the reply is still shown). With nothing downloading (`manual` before `loadSpeech()`), nothing is said |
 | `'silent'` | the bot does not speak until the model is ready |
+| `'hold'` | while replies would be spoken and the model downloads, the kernel queue is paused (`ctx.pause('voice')`). Text and speech come out together once it is ready, and a failed model passes to the next one without releasing the queue. An app pause (`h4b.pause()`) released earlier still waits for the model ([Concepts](./concepts.md#pausing-the-queue)) |
 
 State and control:
 

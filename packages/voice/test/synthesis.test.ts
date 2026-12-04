@@ -232,6 +232,71 @@ describe('models: when they load and who speaks meanwhile', () => {
     await eventually(() => expect(plays).toHaveLength(1))
   })
 
+  it('hold: the queue waits for the model, so text and speech come out together', async () => {
+    const model = fakeModel()
+    const { player, plays } = fakePlayer()
+    const { h4b } = await setup({ tts: model.provider, player, load: { whileLoading: 'hold' } })
+    expect(model.load).toHaveBeenCalled()
+    expect(h4b.getSnapshot().paused).toEqual(['voice'])
+
+    const answered = h4b.ask('oi')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(h4b.messages).toEqual([])
+
+    model.finishLoad()
+    await answered
+    expect(h4b.paused).toBe(false)
+    expect(textOf(h4b.messages.at(-1)!)).toBe('Olá.')
+    await eventually(() => expect(plays).toHaveLength(1))
+  })
+
+  it('hold: a pause of the app released before the model is ready still waits for it', async () => {
+    const model = fakeModel()
+    const { player, plays } = fakePlayer()
+    const { h4b } = await setup({ tts: model.provider, player, load: { whileLoading: 'hold' } })
+    const resume = h4b.pause('dialog')
+    const pushed = h4b.push([
+      { type: 'message.start', messageId: 'g' },
+      { type: 'message.delta', messageId: 'g', delta: 'Oi!' },
+      { type: 'message.end', messageId: 'g' },
+    ])
+    resume()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(h4b.messages).toEqual([])
+    expect(h4b.getSnapshot().paused).toEqual(['voice'])
+
+    model.finishLoad()
+    await pushed
+    expect(textOf(h4b.messages[0]!)).toBe('Oi!')
+    await eventually(() => expect(plays).toHaveLength(1))
+  })
+
+  it('hold: a failed model moves on to the next one without letting a job through', async () => {
+    const first = fakeModel('first')
+    const second = fakeModel('second')
+    const { player } = fakePlayer()
+    const { h4b } = await setup({ tts: [first.provider, second.provider], player, load: { whileLoading: 'hold' } })
+    const answered = h4b.ask('oi')
+    first.failLoad()
+    await eventually(() => expect(second.load).toHaveBeenCalled())
+    expect(h4b.messages).toEqual([])
+    expect(h4b.paused).toBe(true)
+
+    second.finishLoad()
+    await answered
+    expect(h4b.paused).toBe(false)
+  })
+
+  it('hold: no pause while replies are not spoken', async () => {
+    const model = fakeModel()
+    const { player } = fakePlayer()
+    const { h4b } = await setup({ tts: model.provider, player, output: 'text', load: { start: 'eager', whileLoading: 'hold' } })
+    expect(model.load).toHaveBeenCalled()
+    expect(h4b.paused).toBe(false)
+    await h4b.ask('oi')
+    expect(textOf(h4b.messages.at(-1)!)).toBe('Olá.')
+  })
+
   it('manual: nothing downloads until loadSpeech(), which reports progress', async () => {
     const model = fakeModel()
     const browser = fakeSpeaker()

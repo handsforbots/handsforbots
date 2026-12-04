@@ -115,5 +115,7 @@ export interface Events {
   'experiment.exposed': Exposure
   /** A plugin's persisted conversation slot changed, was restored from storage, or was cleared on reset (ADR 0024). */
   'plugin.state': { key: string; value: unknown; reason: PluginSlotReason }
+  /** The queue was held (first `pause()`) or released (last release); `reasons`: who holds it. */
+  'queue.paused': { paused: boolean; reasons: string[] }
   error: { error: unknown; source: string }
 }

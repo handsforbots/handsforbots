@@ -147,6 +147,14 @@ export class PluginContext {
     }
   }
 
+  /**
+   * Holds the kernel queue (`h4b.pause()`, reason: this plugin's name by
+   * default) until the returned release runs or the plugin is disposed.
+   */
+  pause(reason: string = this.name): () => void {
+    return this.track(this.app.pause(reason))
+  }
+
   /** Runs `setup` now; the returned cleanup runs when the plugin is disposed. */
   effect(setup: () => Disposer | void): void {
     const cleanup = setup()

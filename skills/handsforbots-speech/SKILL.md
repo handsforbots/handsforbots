@@ -67,7 +67,7 @@ voice({ tts: [piper, webSpeechTTS()] })
 | `first-use` (default) | when the user turns the bot's voice on (`setOutput('voice' | 'auto')`, the widget's speaker button) or on the first sentence; on mount with `output: 'voice'`; never just for `listen()` | `fallback` (default) | next ready provider speaks; the model takes over when ready |
 | `eager` | on mount | `wait` | speech waits for a download in progress; none in progress → silent |
 | `idle` | when the page is idle (≤ 5 s) | `silent` | nothing is spoken until ready |
-| `manual` | on `voice.loadSpeech(name?)` | | |
+| `manual` | on `voice.loadSpeech(name?)` | `hold` | the kernel queue pauses (`ctx.pause('voice')`) while replies would be spoken and the model downloads: text and speech come out together; a failed model moves on without releasing; no download in progress → no pause |
 
 - `getState().ttsStatus[name]` = `{ state: 'unloaded' | 'loading' | 'ready' | 'failed', loaded?, total?, error? }`; progress updates at most every 100 ms. `provider.size` is known before the download (ask "download 82 MB?" with `manual`).
 - `loadSpeech()` resolves `true`/`false` and never throws; calling it again retries. Load errors go to the `error` event with `source: 'voice:tts:<name>'`, and the next model in the list starts.

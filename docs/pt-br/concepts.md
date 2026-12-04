@@ -88,6 +88,23 @@ h4b.interrupt()                                                          // para
 h4b.abort()                                                              // cancela o turno atual, sem mexer em nada
 ```
 
+### Pausar a fila
+
+`h4b.pause(motivo?)` segura a fila: o job em andamento termina, e turnos, `runAction` e `push` seguintes esperam até a pausa ser liberada. Isso inclui o texto das respostas, não só a voz. A chamada devolve a função que libera. Várias pausas se somam, e a fila só anda quando a última for liberada. Plugins usam `ctx.pause()`, liberada sozinha no dispose. O que dispara a liberação (um diálogo, um gesto, o consentimento) fica com o app.
+
+```ts
+const liberar = h4b.pause('dialogo') // o cumprimento e as respostas esperam
+botaoOk.onclick = () => {
+  h4b.get('voice')?.unlockAudio() // Safari: o áudio só toca depois de um gesto
+  liberar()
+}
+h4b.paused                // true enquanto houver pausa
+h4b.getSnapshot().paused  // ['dialogo'], ou também 'voice' com whileLoading: 'hold'
+h4b.on('queue.paused', ({ paused, reasons }) => {})
+```
+
+Com `voice({ load: { whileLoading: 'hold' } })`, a voz também pausa a fila enquanto o modelo baixa e as respostas seriam faladas. Se o app liberar antes de o modelo ficar pronto, a fila continua esperando por ele ([Voz](./speech.md)). Com a fila pausada, `busy` fica `false`. Mensagens digitadas esperam na fila (`queued`), e o `timeout` do `ask()` conta o tempo de pausa ([ADR 0025](../adr/0025-pausa-da-fila.md)).
+
 ## Plugins e serviços
 
 O kernel é pequeno; o resto é plugin: `{ name, inject, provides, config, apply(ctx, config) }`. Plugins **fornecem serviços** com chaves estáveis (`transport`, `storage`, `voice`, `menu`, `camera`…) e podem **injetar** outros (montam depois das dependências). Tudo o que um plugin registra pelo `ctx` (listeners, serviços, ações, matchers, interceptadores, efeitos) é desfeito quando ele é descartado, então plugins podem entrar e sair em runtime (`h4b.use(plugin)`). Veja [Escrevendo plugins](./writing-plugins.md).
