@@ -8,6 +8,8 @@
 export const STATE_KEY = 'conversation.state'
 /** Action the assistant may call to update the state. */
 export const STATE_ACTION = 'update_conversation_state'
+/** `ui.effect` name the server uses, mid-run, to write the sections it owns (`writer: 'server'`). */
+export const STATE_SERVER_EFFECT = 'conversation.state.server'
 
 export type AttrValue = string | number | boolean
 
@@ -37,9 +39,30 @@ export type Section = {
    * Default true; off for sections that move every turn, such as the topic.
    */
   keepUserStated?: boolean
+  /**
+   * Who writes it besides the page. `'model'` (default): the backend's model,
+   * with the evidence rules above. `'server'`: your server's own code, with
+   * deterministic values (a search focus, progress, flow flags), through the
+   * `conversation.state.server` effect, applied as soon as it arrives. The
+   * model can't write a server section and the server can't write a model
+   * one. Server items need no evidence, have origin `'server'`, and don't
+   * count against the state's `maxChars` (their own `max` and `maxChars`
+   * bound them).
+   */
+  writer?: 'model' | 'server'
 }
 
 export type Sections = Readonly<Record<string, Section>>
+
+/** Declares sections keeping their literal types, for `readConversationState(source, { sections })`. */
+export function defineSections<const S extends Sections>(sections: S): S {
+  return sections
+}
+
+/** The sections of `sections` the model writes (`writer` absent or `'model'`). */
+export function modelSections(sections: Sections): string[] {
+  return Object.keys(sections).filter((name) => sections[name]!.writer !== 'server')
+}
 
 /** The sections used when `conversationState()` gets none. */
 export const DEFAULT_SECTIONS = {
@@ -73,15 +96,16 @@ export const DEFAULT_SECTIONS = {
   pending: { kind: 'list', description: 'Open questions and things still to do.', max: 15, maxChars: 200 },
 } as const satisfies Record<string, Section>
 
-/** Who wrote a change: the backend (response, action or updater) or the page. */
-export type Writer = 'backend' | 'app'
+/** Who wrote a change: the backend's model (response, action or updater), the server's own code (`writer: 'server'` sections) or the page. */
+export type Writer = 'backend' | 'server' | 'app'
 
 /**
  * Where an item's content comes from, worked out from its evidence (never
  * taken from the writer's word): the role of the messages it points to,
- * `'app'` for the page, `'unsourced'` for a backend write without evidence.
+ * `'app'` for the page, `'server'` for the server's deterministic writes,
+ * `'unsourced'` for a model write without evidence.
  */
-export type Origin = 'user' | 'assistant' | 'tool' | 'app' | 'unsourced'
+export type Origin = 'user' | 'assistant' | 'tool' | 'app' | 'server' | 'unsourced'
 
 /**
  * How sure the writer is. The writer's word is capped by the evidence: a
@@ -147,6 +171,10 @@ export type RejectReason =
   | 'screened'
   | 'over-budget'
   | 'too-many-removals'
+  /** The model tried to write a section the server owns. */
+  | 'server-owned'
+  /** The server tried to write a section the model owns. */
+  | 'model-owned'
 
 export type Rejection = { index: number; reason: RejectReason; op?: string; section?: string; id?: string; detail?: string }
 
@@ -174,6 +202,8 @@ export type StateView = {
   revision: number
   sections: Record<string, ViewItem | ViewItem[] | null>
   rejected?: Rejection[]
+  /** Once, what the server's last write had rejected (kept apart so the model doesn't try to fix it). */
+  serverRejected?: Rejection[]
 }
 
 /* -------------------------------------------------------------------------- */
@@ -218,7 +248,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** JSON Schema of a `StateUpdate` for these sections (the action's parameters; also for structured output). */
 export function stateUpdateSchema(sections: Sections = DEFAULT_SECTIONS): Record<string, unknown> {
-  const names = Object.keys(sections)
+  const names = modelSections(sections)
   const evidence = {
     type: 'array',
     maxItems: MAX_EVIDENCE,
@@ -270,7 +300,7 @@ export function stateUpdateSchema(sections: Sections = DEFAULT_SECTIONS): Record
 
 /** Instructions for the model that keeps the state (system prompt or updater prompt). */
 export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): string {
-  const lines = Object.entries(sections).map(([name, s]) => {
+  const lines = Object.entries(sections).filter(([, s]) => s.writer !== 'server').map(([name, s]) => {
     const rules = [
       s.kind === 'value' ? 'one value' : `list, at most ${s.max ?? 20}`,
       `up to ${s.maxChars ?? 300} characters`,
@@ -279,10 +309,12 @@ export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): 
     ].filter(Boolean)
     return `- ${name}: ${s.description} (${rules.join('; ')})`
   })
+  const server = Object.entries(sections).filter(([, s]) => s.writer === 'server')
   return [
     'You keep a small explicit state of this conversation, sent as "conversation.state". It is not a summary: record only what the messages support, as short atomic claims (one claim per item), each with its source, scope and confidence.',
     'Sections:',
     ...lines,
+    ...(server.length ? ['Set by the server (read only, do not change):', ...server.map(([name, s]) => `- ${name}: ${s.description}`)] : []),
     'Rules:',
     '- Send only changes (ops), never the whole state, with "base" set to the revision you read.',
     '- Do not record guesses as facts. If nobody said it, leave it out or put it in pending.',

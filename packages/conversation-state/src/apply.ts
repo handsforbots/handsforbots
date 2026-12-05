@@ -91,9 +91,17 @@ export function itemSize(item: Pick<StateItem, 'text' | 'attrs' | 'scope'>): num
   return item.text.length + (item.scope?.length ?? 0) + (item.attrs ? JSON.stringify(item.attrs).length : 0)
 }
 
-export function stateSize(items: Record<string, StateItem[]>): number {
+/**
+ * Characters counted against `maxChars`: every item except those of
+ * `writer: 'server'` sections, which their own `max` and `maxChars` bound
+ * (a deterministic write is never refused for what the model wrote).
+ */
+export function stateSize(items: Record<string, StateItem[]>, sections?: Sections): number {
   let size = 0
-  for (const list of Object.values(items)) for (const item of list) size += itemSize(item)
+  for (const [name, list] of Object.entries(items)) {
+    if (sections && sections[name]?.writer === 'server') continue
+    for (const item of list) size += itemSize(item)
+  }
   return size
 }
 
@@ -160,6 +168,9 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
 
     const list = work[section] ?? []
     const byApp = context.by === 'app'
+    const byServer = context.by === 'server'
+    if (context.by === 'backend' && spec.writer === 'server') return reject(index, 'server-owned', op, `${section} is set by the server`)
+    if (byServer && spec.writer !== 'server') return reject(index, 'model-owned', op, `${section} is written by the model`)
 
     // Text
     let text: string | undefined
@@ -200,10 +211,10 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
       if (!Array.isArray(checked)) return reject(index, checked.reason, op, checked.detail)
       evidence = checked
     }
-    const origin = originOf(evidence, byApp)
+    const origin: Origin = byServer ? 'server' : originOf(evidence, byApp)
     const needs = spec.evidence ?? 'none'
     const changesContent = kind !== 'remove' && (text !== undefined || kind !== 'update')
-    if (!byApp && changesContent && needs !== 'none') {
+    if (context.by === 'backend' && changesContent && needs !== 'none') {
       if (!evidence?.length) return reject(index, 'evidence-required', op, `${section} needs ${needs === 'quote' ? 'a message id and a verbatim quote' : 'a message id'}`)
       if (needs === 'quote' && !evidence.some((e) => e.quote)) return reject(index, 'evidence-required', op, `${section} needs a verbatim quote`)
     }
@@ -222,7 +233,7 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
     if (target) {
       if (target.locked && !byApp) return reject(index, 'locked', op)
       if (base !== undefined && target.rev > base) return reject(index, 'stale', op, `changed in revision ${target.rev}, after ${base}`)
-      if (!byApp && (spec.keepUserStated ?? true) && target.origin === 'user' && origin !== 'user')
+      if (context.by === 'backend' && (spec.keepUserStated ?? true) && target.origin === 'user' && origin !== 'user')
         return reject(index, 'user-stated', op, 'the user stated this; change it with evidence from a user message')
     }
 
@@ -272,7 +283,7 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
     const nextScope = scope === null ? undefined : (scope ?? (kind === 'update' ? target?.scope : undefined))
     const keepsContent = !!target && text === undefined
     // New text without new evidence loses the old evidence (it may not support the new text).
-    const nextOrigin: Origin = evidence ? origin : keepsContent ? target!.origin : byApp ? 'app' : 'unsourced'
+    const nextOrigin: Origin = byServer ? 'server' : evidence ? origin : keepsContent ? target!.origin : byApp ? 'app' : 'unsourced'
     const nextConfidence = capConfidence(asked ?? (evidence || !keepsContent ? undefined : target!.confidence), nextOrigin)
     if (
       target &&
@@ -300,12 +311,12 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
     changes.push({ section, id: item.id, ...(target ? { before: target } : {}), after: item })
   })
 
-  if (changes.length > 0 && !(context.by === 'app')) {
+  if (changes.length > 0 && context.by === 'backend') {
     if (removals > context.maxRemovals) return rejectAll(current, changes, rejected, 'too-many-removals', `${removals} removals; at most ${context.maxRemovals} per update`, context)
   }
   if (changes.length > 0) {
-    const size = stateSize(work)
-    if (size > context.maxChars && size > stateSize(current.items))
+    const size = stateSize(work, context.sections)
+    if (size > context.maxChars && size > stateSize(current.items, context.sections))
       return rejectAll(current, changes, rejected, 'over-budget', `${size} characters; free ${size - context.maxChars} (limit ${context.maxChars})`, context)
   }
   if (changes.length === 0) return done(record(current, [], rejected, context, 'update'))
@@ -364,13 +375,18 @@ export function revertTo(current: StoredState, revision: number, reason: string,
 }
 
 /** What the backend receives. */
-export function viewOf(state: StoredState, sections: Sections, rejected?: Rejection[]): StateView {
+export function viewOf(state: StoredState, sections: Sections, rejected?: Rejection[], serverRejected?: Rejection[]): StateView {
   const view: StateView['sections'] = {}
   for (const [name, spec] of Object.entries(sections)) {
     const items = (state.items[name] ?? []).map(toView)
     view[name] = spec.kind === 'value' ? (items[0] ?? null) : items
   }
-  return { revision: state.revision, sections: view, ...(rejected?.length ? { rejected } : {}) }
+  return {
+    revision: state.revision,
+    sections: view,
+    ...(rejected?.length ? { rejected } : {}),
+    ...(serverRejected?.length ? { serverRejected } : {}),
+  }
 }
 
 function toView(item: StateItem): ViewItem {

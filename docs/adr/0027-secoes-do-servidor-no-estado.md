@@ -1,0 +1,15 @@
+# 0027 — Seções do servidor no estado explícito da conversa
+
+**Contexto.** O estado explícito ([ADR 0019](./0019-estado-explicito-da-conversa.md)) só aceitava escritas do modelo, com evidência, e (no modo `'response'`) aplicadas no fim do turno. Parte do estado de uma conversa não é inferida: o servidor a decide com código, durante a run, como o assunto da busca ativa, as seções já mostradas ou a etapa de um fluxo. Sem lugar na ficha, um app real passou a usar plugins avulsos com `ctx.slot()`, eventos `custom` próprios e `JSON.parse` manual no backend, e o backend lia esse estado e a ficha por caminhos diferentes.
+
+**Decisão.**
+
+- **`Section.writer?: 'model' | 'server'`** (padrão `'model'`). O escritor novo `Writer = 'server'` e a origem `Origin = 'server'` marcam itens escritos pelo código do servidor.
+- **Canal no próprio stream.** Um `ui.effect` chamado `conversation.state.server`, com uma atualização normal (`{ base?, ops }`). No AG-UI é o `CUSTOM` `h4b.ui.effect` que todo transporte já mapeia, montado por `conversationStatePatch()` do `/server`; nenhum transporte muda. O plugin escuta sempre, qualquer que seja o `updates`, e aplica na hora: não há trecho para conferir, e a próxima requisição do mesmo turno já leva o estado novo.
+- **Cada escritor na sua seção.** O modelo (efeito, ação ou `StateUpdater`) numa seção do servidor é recusado com `server-owned`; o servidor numa seção do modelo, com `model-owned`. A página escreve as duas. As seções do servidor saem do `stateUpdateSchema` e aparecem como só leitura no `conversationStatePrompt`.
+- **Sem evidência, sem teto de remoções, fora do orçamento global.** O item do servidor tem confiança até `high`. `keepUserStated` e `maxRemovals` são proteções contra um modelo que deriva e não se aplicam a código determinístico. O `maxChars` do estado não conta essas seções: o `max` e o `maxChars` de cada uma já as limitam, e uma escrita determinística não pode ser recusada porque o modelo encheu o estado.
+- **Recusas à parte.** As do servidor vão uma vez em `StateView.serverRejected`; `rejected` continua só do modelo, para ele não tentar corrigir o que não escreveu.
+- **Contrato fixo.** O item continua `id`, `text`, `attrs` (até 8, rasos), `scope`. JSON livre foi descartado: o H4B só repassaria um bloco opaco, sem diff por item, `stale`, `screen` útil ou orçamento com sentido, e duplicaria o slot de plugin ([ADR 0024](./0024-slots-de-plugin-na-conversa.md)), que é o lugar de dado aninhado ou grande.
+- **Leitura tipada no servidor.** `readConversationState(origem, { sections })`, com o objeto de `defineSections()` que a página usa, devolve todas as seções declaradas (`null` ou `[]` quando vazias) e descarta valor de tipo errado e texto fora de `values`.
+
+**Consequências.** O estado determinístico e o inferido moram na mesma ficha, com revisão, diário, `revert`, `screen`, persistência criptografada e `tab-sync` iguais. Continuam valendo os limites do ADR 0019: o estado vem do navegador e pode ser editado por quem usa a página; o backend o usa como contexto, nunca como autorização. Um valor em que o servidor precisa confiar fica do lado dele, indexado pelo `threadId`.

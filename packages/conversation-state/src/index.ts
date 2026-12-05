@@ -13,8 +13,10 @@ import {
 } from './apply.js'
 import {
   DEFAULT_SECTIONS,
+  modelSections,
   STATE_ACTION,
   STATE_KEY,
+  STATE_SERVER_EFFECT,
   stateUpdateSchema,
   type Rejection,
   type Sections,
@@ -80,7 +82,7 @@ export type ConversationStateSnapshot = {
   revision: number
   /** Items per section, in order. */
   items: Readonly<Record<string, readonly StateItem[]>>
-  /** Characters used, against `maxChars`. */
+  /** Characters used, against `maxChars` (server sections not counted). */
   size: number
   /** An updater is running. */
   pending: boolean
@@ -96,7 +98,11 @@ export type ConversationStateControl = {
   subscribe(listener: () => void): () => void
   /** What the backend receives. */
   view(): StateView
-  /** Applies an update. `by: 'app'` (default) is the page: no evidence needed, may lock items and change locked ones. */
+  /**
+   * Applies an update. `by: 'app'` (default) is the page: no evidence needed,
+   * may lock items and change locked ones. `by: 'server'` writes the server's
+   * sections, for apps that get server state on a channel of their own.
+   */
   update(update: StateUpdate, options?: { by?: Writer; turnId?: string }): UpdateResult
   /** Undoes every change after `revision` (recorded as a new revision). Throws if the journal no longer reaches it. */
   revert(revision: number, reason: string): UpdateResult
@@ -179,13 +185,14 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
     let running = 0
     let lastRejected: readonly Rejection[] = []
     let feedback: Rejection[] | undefined
+    let serverFeedback: Rejection[] | undefined
     let snapshot: ConversationStateSnapshot | undefined
     let snapshotOf: StoredState | undefined
     const getState = (): ConversationStateSnapshot => {
       const state = read()
       if (!snapshot || snapshotOf !== state || snapshot.pending !== running > 0 || snapshot.rejected !== lastRejected) {
         snapshotOf = state
-        snapshot = { revision: state.revision, items: state.items, size: stateSize(state.items), pending: running > 0, rejected: lastRejected }
+        snapshot = { revision: state.revision, items: state.items, size: stateSize(state.items, sections), pending: running > 0, rejected: lastRejected }
       }
       return snapshot
     }
@@ -211,6 +218,7 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
       if (next === before && result.rejected.length === 0) return
       lastRejected = result.rejected
       if (by === 'backend') feedback = result.rejected.length ? result.rejected : undefined
+      if (by === 'server') serverFeedback = result.rejected.length ? result.rejected : undefined
       ctx.emit('conversation.state', { revision: next.revision, reason, by, applied: result.applied.length, rejected: result.rejected })
       publish()
       if (next !== before) void save()
@@ -232,6 +240,7 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
       if (conversation.threadId !== threadId) {
         threadId = conversation.threadId
         feedback = undefined
+        serverFeedback = undefined
         lastRejected = []
         if (!persist) local = emptyState()
         const now = read()
@@ -271,6 +280,12 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
       if (phase === 'done' && typeof updates === 'function') schedule(turnId)
     })
 
+    // Deterministic writes from the server: no quotes to check, so applied as soon as they arrive,
+    // whatever `updates` is, and seen by the next request of the same turn.
+    ctx.on('stimulus', ({ turnId, stimulus }) => {
+      if (stimulus.type === 'ui.effect' && stimulus.name === STATE_SERVER_EFFECT) update(stimulus.value, 'server', turnId ?? currentTurn)
+    })
+
     if (updates === 'response') {
       ctx.on('stimulus', ({ turnId, stimulus }) => {
         if (stimulus.type !== 'ui.effect' || stimulus.name !== STATE_KEY) return
@@ -278,7 +293,7 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
         if (turnId) inTurn.set(turnId, [...(inTurn.get(turnId) ?? []), stimulus.value])
         else update(stimulus.value, 'backend')
       })
-      if (options.action !== false) {
+      if (options.action !== false && modelSections(sections).length > 0) {
         ctx.registerAction({
           name: STATE_ACTION,
           description:
@@ -341,8 +356,9 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
     if (options.send !== false) {
       ctx.intercept('request.before', async (request) => {
         if (running > 0) await Promise.race([chain, new Promise((resolve) => setTimeout(resolve, wait))])
-        const view = viewOf(read(), sections, feedback)
+        const view = viewOf(read(), sections, feedback, serverFeedback)
         feedback = undefined
+        serverFeedback = undefined
         const signal: Signal = {
           id: 'conversation-state',
           kind: 'context',

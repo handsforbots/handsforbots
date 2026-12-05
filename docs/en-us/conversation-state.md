@@ -89,7 +89,7 @@ Each item is one claim:
 | `text` | The claim. Longer than `maxChars` is **rejected, never cut** |
 | `attrs` | Up to 8 short attributes: `version`, `date`, `project`… (strings, numbers, booleans) |
 | `scope` | What it belongs to (a project, product, account). The same text in two scopes is two items |
-| `origin` | Worked out from the evidence, never taken from the model's word: `user`, `tool`, `assistant`, `app` (the page) or `unsourced` |
+| `origin` | Worked out from the evidence, never taken from the model's word: `user`, `tool`, `assistant`, `app` (the page), `server` (a [server section](#server-sections)) or `unsourced` |
 | `confidence` | `high`, `medium`, `low`: what the writer asked, **capped by the origin**. The user, a tool or the page go up to `high`, the assistant's own message to `medium`, and no evidence means `low` |
 | `evidence` | Messages that support it (`messageId`, `quote`, `role`, `at`). The backend sees the ids as `src` and the newest date as `stated` |
 | `locked` | Set by the page; the backend can't change it |
@@ -132,6 +132,48 @@ Where updates come from (`updates`):
 
 The page writes as `by: 'app'` (the default of `update()`). It needs no evidence, may lock items (`locked: true`) and may change locked ones and what the user stated.
 
+## Server sections
+
+Some state is not inferred by a model but decided by your server's own code during the run: the subject of the active search, which sections were already shown, the step of a flow. Declare those sections with `writer: 'server'` and they live in the same state, next to the model's:
+
+```ts
+import { conversationState, defineSections, DEFAULT_SECTIONS, httpStateUpdater } from '@handsforbots/conversation-state'
+
+export const sections = defineSections({
+  ...DEFAULT_SECTIONS,
+  searchFocus: { kind: 'value', writer: 'server', description: 'Subject of the active search.', maxChars: 120 },
+  seen: { kind: 'list', writer: 'server', description: 'Sections already shown.', max: 50, maxChars: 80 },
+  flow: { kind: 'value', writer: 'server', description: 'Flow step.', values: ['intro', 'exploring', 'closing'] },
+})
+
+conversationState({ sections, updates: httpStateUpdater({ url: '/api/h4b/state' }) })
+```
+
+The server writes them in the run's own stream, with a `ui.effect` named `conversation.state.server` whose value is a normal update (`{ base?, ops }`). In AG-UI, `conversationStatePatch()` from `/server` builds the event:
+
+```ts
+import { conversationStatePatch, readConversationState } from '@handsforbots/conversation-state/server'
+
+const state = readConversationState(input.context, { sections })
+send(conversationStatePatch({
+  base: state?.revision,
+  ops: [
+    { op: 'set', section: 'searchFocus', text: 'Terraform', scope: 'acme', attrs: { topK: 5 } },
+    { op: 'add', section: 'seen', id: 'pricing', text: 'Pricing', attrs: { depth: 2 } },
+  ],
+}))
+```
+
+How they differ from the model's sections:
+
+- **Applied as soon as they arrive**, not at the end of the turn: there are no quotes to check. The next request of the same turn (after an action round trip) already carries them. The channel is always on, whatever `updates` is, so it works next to a `StateUpdater`.
+- **No evidence.** Items get origin `server` and up to `high` confidence. `keepUserStated` and `maxRemovals` don't apply.
+- **Each side writes its own.** The model (effect `conversation.state`, the action or the updater) writing a server section is rejected as `server-owned`; the server writing a model section is rejected as `model-owned`. The page (`by: 'app'`) writes both. Server sections are left out of `stateUpdateSchema` and listed as read only in `conversationStatePrompt`.
+- **Outside `maxChars`.** Their own `max` and `maxChars` bound them, so a deterministic write is never refused because the model filled the state.
+- **Rejections go apart.** What the server's last write rejected goes once as `serverRejected`, not in `rejected`, so the model doesn't try to fix it.
+
+Everything else holds: text cleaning and `screen` (with `by: 'server'`), `values`, `stale` against `base`, `locked`, the journal, `revert`, persistence with the conversation (encrypted by `storage-local`) and `tab-sync`. Items are text plus up to 8 flat `attrs`: a list section works as a small table (`id` the row, `attrs` the columns). Nested or large data does not belong here; keep it in a [plugin slot](./persistence.md) or on your server.
+
 ## Protections
 
 Each operation is checked on its own. A bad one is rejected with a reason and the others go through. Two checks look at the result and reject the whole update.
@@ -152,6 +194,8 @@ Each operation is checked on its own. A bad one is rejected with a reason and th
 | `screened` | Your `screen` refused it |
 | `too-many-removals` | **Whole update**: more removals than `maxRemovals` (3), which is what a model that "forgot" half the state looks like |
 | `over-budget` | **Whole update**: all items over `maxChars` (4000); `detail` says how much to free. Nothing is compacted on its own |
+| `server-owned` | The model wrote a section with `writer: 'server'` |
+| `model-owned` | The server wrote a section the model owns |
 
 Also:
 
@@ -170,7 +214,7 @@ A verified quote proves the text was said, not that it is true: a user can state
 | `action` | `true` | Registers `update_conversation_state` (only with `'response'`) |
 | `persist` | `true` | Saves with the conversation (`SessionSnapshot.conversationState`); the storages keep it (encrypted with `storage-local`). `false`: this tab only |
 | `send` | `true` | Sends `conversation.state` with every request. `false` if your backend keeps the state itself |
-| `maxChars` | `4000` | All items' text, scope and attrs |
+| `maxChars` | `4000` | All items' text, scope and attrs (server sections not counted) |
 | `maxRemovals` | `3` | Per backend update |
 | `journal` | `50` | Entries kept |
 | `screen` | — | `(text, { section, by }) => string \| false` |
@@ -200,6 +244,14 @@ const state = readConversationState(body.context) // AG-UI context, HTTP context
 const acme = stateItems(state, { scope: 'acme' }) // only that project's items
 const system = `${conversationStatePrompt()}\n\nCurrent state:\n${JSON.stringify(state)}`
 // structured output for a separate updater: stateUpdateSchema()
+```
+
+Pass the declared sections (the same `defineSections` object the page uses) for a **typed** view: every declared section is there (`null` or `[]` when empty), a value of the wrong kind is dropped, and so is text outside `values`.
+
+```ts
+const state = readConversationState(body.context, { sections })
+state?.sections.searchFocus?.text          // ViewItem | null
+state?.sections.seen.map((item) => item.id) // ViewItem[]
 ```
 
 `readConversationState` never throws, drops malformed items and returns `undefined` when there is no state. It keeps at most `maxSections` (64) sections, skips names such as `__proto__`, and rebuilds each rejection from its known fields (`detail` cut at 500 characters). The state comes from the browser and anyone using the page can edit it: use it as context, never as authorization.

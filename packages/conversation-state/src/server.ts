@@ -10,10 +10,13 @@ import {
   CONFIDENCE,
   isRecord,
   STATE_KEY,
+  STATE_SERVER_EFFECT,
   type Confidence,
   type Origin,
   type RejectReason,
   type Rejection,
+  type Sections,
+  type StateUpdate,
   type StateView,
   type ViewItem,
 } from './shared.js'
@@ -21,8 +24,11 @@ import {
 export {
   conversationStatePrompt,
   DEFAULT_SECTIONS,
+  defineSections,
+  modelSections,
   STATE_ACTION,
   STATE_KEY,
+  STATE_SERVER_EFFECT,
   stateUpdateSchema,
   type AttrValue,
   type Confidence,
@@ -37,8 +43,14 @@ export {
 } from './shared.js'
 
 export type ReadStateOptions = {
-  /** Sections kept (others are dropped). Default: all. */
-  sections?: readonly string[]
+  /**
+   * Sections kept (others are dropped). Default: all. Pass the declared
+   * sections (the same object the page uses, see `defineSections`) to get a
+   * typed view: every declared section is present (`null` or `[]` when
+   * empty), a value of the wrong kind is dropped, and so is text outside a
+   * section's `values`.
+   */
+  sections?: readonly string[] | Sections
   /** Most sections kept. Default 64. */
   maxSections?: number
   /** Most items per section. Default 100. */
@@ -47,7 +59,12 @@ export type ReadStateOptions = {
   maxChars?: number
 }
 
-const ORIGINS: readonly Origin[] = ['user', 'assistant', 'tool', 'app', 'unsourced']
+/** A `StateView` whose sections follow their declaration: a value section is an item or null, a list an array. */
+export type TypedStateView<S extends Sections> = Omit<StateView, 'sections'> & {
+  sections: { [K in keyof S]: S[K]['kind'] extends 'value' ? ViewItem | null : ViewItem[] }
+}
+
+const ORIGINS: readonly Origin[] = ['user', 'assistant', 'tool', 'app', 'server', 'unsourced']
 const RESERVED_SECTION_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const REJECT_REASONS = new Set<RejectReason>([
   'invalid',
@@ -67,6 +84,8 @@ const REJECT_REASONS = new Set<RejectReason>([
   'screened',
   'over-budget',
   'too-many-removals',
+  'server-owned',
+  'model-owned',
 ])
 
 /**
@@ -81,17 +100,21 @@ const REJECT_REASONS = new Set<RejectReason>([
  *
  * Returns undefined when there is none; drops malformed items. Never throws.
  */
+export function readConversationState<const S extends Sections>(source: unknown, options: ReadStateOptions & { sections: S }): TypedStateView<S> | undefined
+export function readConversationState(source: unknown, options?: ReadStateOptions): StateView | undefined
 export function readConversationState(source: unknown, options: ReadStateOptions = {}): StateView | undefined {
   const raw = locate(source)
   if (!isRecord(raw) || !isRecord(raw.sections) || !Number.isInteger(raw.revision) || (raw.revision as number) < 0) return undefined
   const maxItems = options.maxItems ?? 100
   const maxChars = options.maxChars ?? 2000
   const maxSections = options.maxSections ?? 64
+  const declared = isRecord(options.sections) && !Array.isArray(options.sections) ? (options.sections as Sections) : undefined
+  const allowed = declared ? Object.keys(declared) : (options.sections as readonly string[] | undefined)
   const sections = Object.create(null) as StateView['sections']
   let keptSections = 0
   for (const [name, value] of Object.entries(raw.sections)) {
     if (RESERVED_SECTION_KEYS.has(name)) continue
-    if (options.sections && !options.sections.includes(name)) continue
+    if (allowed && !allowed.includes(name)) continue
     if (keptSections >= maxSections) continue
     if (value === null) sections[name] = null
     else if (Array.isArray(value)) sections[name] = value.slice(0, maxItems).map((v) => item(v, maxChars)).filter((v): v is ViewItem => !!v)
@@ -101,12 +124,36 @@ export function readConversationState(source: unknown, options: ReadStateOptions
     }
     keptSections++
   }
+  if (declared) {
+    for (const [name, spec] of Object.entries(declared)) {
+      if (RESERVED_SECTION_KEYS.has(name)) continue
+      const value = Object.hasOwn(sections, name) ? sections[name] : undefined
+      const fits = (entry: ViewItem) => !spec.values || spec.values.includes(entry.text)
+      if (spec.kind === 'value') sections[name] = value && !Array.isArray(value) && fits(value) ? value : null
+      else sections[name] = Array.isArray(value) ? value.filter(fits) : []
+    }
+  }
   const view: StateView = { revision: raw.revision as number, sections }
-  if (Array.isArray(raw.rejected)) {
-    const rejected = raw.rejected.map(rejectionEntry).filter((r): r is Rejection => !!r).slice(0, 50)
-    if (rejected.length) view.rejected = rejected
+  for (const key of ['rejected', 'serverRejected'] as const) {
+    const list = raw[key]
+    if (!Array.isArray(list)) continue
+    const entries = list.map(rejectionEntry).filter((r): r is Rejection => !!r).slice(0, 50)
+    if (entries.length) view[key] = entries
   }
   return view
+}
+
+/**
+ * The AG-UI event that writes the server's sections (`writer: 'server'`)
+ * mid-run: a `CUSTOM` `h4b.ui.effect` named `conversation.state.server`. The
+ * page applies it as soon as it arrives, so the next request of the same
+ * turn already carries it. Other transports send a `ui.effect` with the same
+ * name and value.
+ *
+ *   send(conversationStatePatch({ base: state.revision, ops: [{ op: 'set', section: 'searchFocus', text: 'Terraform' }] }))
+ */
+export function conversationStatePatch(update: StateUpdate): { type: 'CUSTOM'; name: 'h4b.ui.effect'; value: { name: typeof STATE_SERVER_EFFECT; value: StateUpdate } } {
+  return { type: 'CUSTOM', name: 'h4b.ui.effect', value: { name: STATE_SERVER_EFFECT, value: update } }
 }
 
 /** Items of every section, flattened, optionally only those of one scope (`'acme'`). */

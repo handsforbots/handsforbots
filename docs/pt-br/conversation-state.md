@@ -89,7 +89,7 @@ Cada item é uma afirmação:
 | `text` | A afirmação. Passou de `maxChars`, é **recusada, nunca cortada** |
 | `attrs` | Até 8 atributos curtos: `version`, `date`, `project`… (texto, número, booleano) |
 | `scope` | A que pertence (projeto, produto, conta). O mesmo texto em dois escopos são dois itens |
-| `origin` | Vem da evidência, nunca da palavra do modelo: `user`, `tool`, `assistant`, `app` (a página) ou `unsourced` |
+| `origin` | Vem da evidência, nunca da palavra do modelo: `user`, `tool`, `assistant`, `app` (a página), `server` (uma [seção do servidor](#seções-do-servidor)) ou `unsourced` |
 | `confidence` | `high`, `medium`, `low`: o que quem escreveu pediu, **limitado pela origem**. O usuário, uma ferramenta ou a página chegam a `high`, a própria mensagem do assistente a `medium`, e sem evidência fica `low` |
 | `evidence` | Mensagens que sustentam o item (`messageId`, `quote`, `role`, `at`). O backend vê os ids em `src` e a data mais nova em `stated` |
 | `locked` | Marcado pela página; o backend não muda |
@@ -132,6 +132,48 @@ De onde vêm as atualizações (`updates`):
 
 A página escreve como `by: 'app'` (o padrão do `update()`). Não precisa de evidência, pode travar itens (`locked: true`) e pode mudar os travados e o que o usuário afirmou.
 
+## Seções do servidor
+
+Parte do estado não é inferida por um modelo, e sim decidida pelo código do seu servidor durante a run: o assunto da busca ativa, as seções já mostradas, a etapa de um fluxo. Declare essas seções com `writer: 'server'` e elas moram no mesmo estado, ao lado das do modelo:
+
+```ts
+import { conversationState, defineSections, DEFAULT_SECTIONS, httpStateUpdater } from '@handsforbots/conversation-state'
+
+export const secoes = defineSections({
+  ...DEFAULT_SECTIONS,
+  focoBusca: { kind: 'value', writer: 'server', description: 'Assunto da busca ativa.', maxChars: 120 },
+  vistas: { kind: 'list', writer: 'server', description: 'Seções já mostradas.', max: 50, maxChars: 80 },
+  fluxo: { kind: 'value', writer: 'server', description: 'Etapa do fluxo.', values: ['inicio', 'explorando', 'fechando'] },
+})
+
+conversationState({ sections: secoes, updates: httpStateUpdater({ url: '/api/h4b/state' }) })
+```
+
+O servidor as escreve no próprio stream da run, com um `ui.effect` chamado `conversation.state.server` cujo valor é uma atualização normal (`{ base?, ops }`). No AG-UI, `conversationStatePatch()` do `/server` monta o evento:
+
+```ts
+import { conversationStatePatch, readConversationState } from '@handsforbots/conversation-state/server'
+
+const estado = readConversationState(input.context, { sections: secoes })
+send(conversationStatePatch({
+  base: estado?.revision,
+  ops: [
+    { op: 'set', section: 'focoBusca', text: 'Terraform', scope: 'acme', attrs: { topK: 5 } },
+    { op: 'add', section: 'vistas', id: 'precos', text: 'Preços', attrs: { profundidade: 2 } },
+  ],
+}))
+```
+
+No que diferem das seções do modelo:
+
+- **Aplicadas assim que chegam**, não no fim do turno: não há trecho para conferir. A próxima requisição do mesmo turno (depois de uma ida e volta de ação) já as leva. O canal fica sempre ligado, qualquer que seja o `updates`, então funciona junto com um `StateUpdater`.
+- **Sem evidência.** Os itens têm origem `server` e confiança até `high`. `keepUserStated` e `maxRemovals` não se aplicam.
+- **Cada lado escreve as suas.** O modelo (efeito `conversation.state`, a ação ou o atualizador) escrevendo uma seção do servidor é recusado com `server-owned`; o servidor escrevendo uma seção do modelo, com `model-owned`. A página (`by: 'app'`) escreve as duas. As seções do servidor ficam fora do `stateUpdateSchema` e aparecem como só leitura no `conversationStatePrompt`.
+- **Fora do `maxChars`.** O `max` e o `maxChars` delas as limitam, então uma escrita determinística nunca é recusada porque o modelo encheu o estado.
+- **Recusas à parte.** O que a última escrita do servidor recusou vai uma vez como `serverRejected`, não em `rejected`, para o modelo não tentar corrigir.
+
+O resto continua valendo: limpeza do texto e `screen` (com `by: 'server'`), `values`, `stale` contra `base`, `locked`, o diário, `revert`, a persistência com a conversa (criptografada pelo `storage-local`) e o `tab-sync`. Os itens são texto mais até 8 `attrs` rasos: uma seção de lista funciona como uma tabela pequena (`id` é a linha, `attrs` as colunas). Dado aninhado ou grande não mora aqui; guarde num [slot de plugin](./persistence.md) ou no seu servidor.
+
 ## Proteções
 
 Cada operação é conferida sozinha. A ruim é recusada com um motivo e as outras passam. Duas checagens olham o resultado e recusam a atualização inteira.
@@ -152,6 +194,8 @@ Cada operação é conferida sozinha. A ruim é recusada com um motivo e as outr
 | `screened` | O seu `screen` recusou |
 | `too-many-removals` | **Atualização inteira**: mais remoções que `maxRemovals` (3). É a cara de um modelo que "esqueceu" metade do estado |
 | `over-budget` | **Atualização inteira**: os itens passam de `maxChars` (4000); o `detail` diz quanto liberar. Nada é compactado sozinho |
+| `server-owned` | O modelo escreveu uma seção com `writer: 'server'` |
+| `model-owned` | O servidor escreveu uma seção do modelo |
 
 Além disso:
 
@@ -170,7 +214,7 @@ Um trecho conferido prova que o texto foi dito, não que é verdade: um usuário
 | `action` | `true` | Registra `update_conversation_state` (só com `'response'`) |
 | `persist` | `true` | Salva com a conversa (`SessionSnapshot.conversationState`), e os storages guardam (criptografado com o `storage-local`). `false`: só nesta aba |
 | `send` | `true` | Manda `conversation.state` em toda requisição. `false` se o backend guarda o estado do lado dele |
-| `maxChars` | `4000` | Texto, escopo e atributos de todos os itens |
+| `maxChars` | `4000` | Texto, escopo e atributos de todos os itens (seções do servidor não contam) |
 | `maxRemovals` | `3` | Por atualização do backend |
 | `journal` | `50` | Entradas guardadas |
 | `screen` | — | `(texto, { section, by }) => string \| false` |
@@ -200,6 +244,14 @@ const estado = readConversationState(body.context) // context do AG-UI, objeto d
 const acme = stateItems(estado, { scope: 'acme' }) // só os itens desse projeto
 const system = `${conversationStatePrompt()}\n\nEstado atual:\n${JSON.stringify(estado)}`
 // saída estruturada para um atualizador à parte: stateUpdateSchema()
+```
+
+Passe as seções declaradas (o mesmo objeto de `defineSections` que a página usa) para uma visão **tipada**: toda seção declarada está lá (`null` ou `[]` quando vazia), um valor do tipo errado é descartado, e também o texto fora de `values`.
+
+```ts
+const estado = readConversationState(body.context, { sections: secoes })
+estado?.sections.focoBusca?.text           // ViewItem | null
+estado?.sections.vistas.map((item) => item.id) // ViewItem[]
 ```
 
 `readConversationState` nunca lança, descarta itens malformados e devolve `undefined` quando não há estado. Guarda no máximo `maxSections` (64) seções, ignora nomes como `__proto__` e refaz cada rejeição só com os campos conhecidos (`detail` cortado em 500 caracteres). O estado vem do navegador e quem usa a página pode editá-lo: use como contexto, nunca como autorização.
