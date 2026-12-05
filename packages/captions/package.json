@@ -1,6 +1,6 @@
 {
   "name": "@handsforbots/captions",
-  "version": "2.0.0-alpha.7",
+  "version": "2.0.0-alpha.8",
   "description": "Plugin. Word-by-word captions and reading cadence for Hands for Bots: follows voice timings or drives text on its own, with a ready-made renderer and custom element.",
   "keywords": [
     "handsforbots",
