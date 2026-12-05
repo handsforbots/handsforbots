@@ -58,6 +58,14 @@ const topicPlugin = definePlugin({
 
 Keys must match `/^[a-z][a-z0-9_.:-]{0,63}$/` (excluding prototype-pollution keys) and values must be plain JSON-serializable data (up to 64 slots, depth 32). Invalid writes emit `error` (`source: 'plugin.state'`) without breaking the turn. Because browser storage is untrusted input, plugins should validate the shape of `slot.get()` when reading.
 
+A slot is cleared by `h4b.reset()` by default. For a choice that should outlive one conversation in the same browser session (a profile or lens the person picked), pass **`reset: 'keep'`**:
+
+```ts
+const lens = ctx.slot<string>('lens', { reset: 'keep' })
+```
+
+`reset()` then moves the slot to the new thread and saves it right away (the new conversation starts with no messages and only the kept slots), and `tab-sync` carries it to the other tabs. It stays part of the conversation snapshot, so it still goes when the storage key or TTL expires, and revoking `persistence` erases it from storage like the messages (it stays in memory until the page reloads, [ADR 0010](../adr/0010-consentimento.md)). The first `slot()` call that gives `reset` fixes the policy of the key; a later, different one is ignored with an `error` (`plugin.state`). Calls without `reset` just read and write.
+
 ```ts
 import { httpSummarizer, memory } from '@handsforbots/memory'
 

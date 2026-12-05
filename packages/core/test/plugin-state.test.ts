@@ -242,6 +242,75 @@ describe('plugin slots (ADR 0024)', () => {
     ])
   })
 
+  it("reset: 'keep' carries a slot into the new conversation and saves it; the default clears", async () => {
+    const store = memoryStorage()
+    const events: Array<{ key: string; reason: PluginSlotReason }> = []
+    const h4b = await createH4B({
+      memory: false,
+      plugins: [
+        definePlugin({
+          name: 'mem-storage',
+          provides: ['storage'],
+          apply(ctx) {
+            ctx.provide('storage', store.storage)
+          },
+        })(),
+        definePlugin({
+          name: 'lens',
+          apply(ctx) {
+            ctx.slot<string>('lens', { reset: 'keep' }).set('expert')
+            ctx.slot<string>('focus').set('pricing')
+          },
+        })(),
+      ],
+    }).start()
+    h4b.on('plugin.state', ({ key, reason }) => events.push({ key, reason }))
+    const before = h4b.conversation.threadId
+
+    await h4b.reset()
+
+    expect(h4b.conversation.threadId).not.toBe(before)
+    expect(h4b.slot('lens').get()).toBe('expert')
+    expect(h4b.slot('focus').get()).toBeUndefined()
+    expect(events).toEqual([{ key: 'focus', reason: 'reset' }])
+    expect(store.cleared).toBe(1)
+    expect(store.saved).toMatchObject({ threadId: h4b.conversation.threadId, messages: [], plugins: { lens: 'expert' } })
+  })
+
+  it('the first reset policy given for a key wins; a different one is reported', async () => {
+    const errors: string[] = []
+    const h4b = await createH4B({ memory: false, onError: (error, source) => errors.push(`${source}: ${(error as Error).message}`) }).start()
+    h4b.slot('lens', { reset: 'keep' }).set('a')
+    h4b.slot('lens', { reset: 'clear' })
+    h4b.slot('lens') // no policy given: just reads and writes
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain("already uses reset: 'keep'")
+    await h4b.reset()
+    expect(h4b.slot('lens').get()).toBe('a')
+  })
+
+  it('on revoking persistence a kept slot leaves storage and stays in memory until reload (ADR 0010)', async () => {
+    const store = memoryStorage()
+    const storagePlugin = definePlugin({
+      name: 'gated-storage',
+      provides: ['storage'],
+      consent: 'persistence',
+      apply(ctx) {
+        ctx.provide('storage', store.storage)
+      },
+    })
+    const h4b = await createH4B({ memory: false, consent: { channel: false }, plugins: [storagePlugin()] }).start()
+    await h4b.consent.set({ persistence: true })
+    h4b.slot('lens', { reset: 'keep' }).set('expert')
+    await vi.waitFor(() => expect(store.saved?.plugins).toEqual({ lens: 'expert' }))
+
+    await h4b.consent.set({ persistence: false })
+    await vi.waitFor(() => expect(store.saved).toBeNull())
+    expect(h4b.slot('lens').get()).toBe('expert')
+    await h4b.reset()
+    expect(store.saved).toBeNull()
+  })
+
   it('persists pre-existing plugin slots when storage is adopted after consent is granted', async () => {
     const store = memoryStorage()
     const storagePlugin = definePlugin({

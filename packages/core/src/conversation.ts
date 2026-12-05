@@ -27,6 +27,7 @@ export class Conversation {
   private _attributes: ConversationAttributes = EMPTY_ATTRIBUTES
   private _seenCallIds: string[] = []
   private _plugins: PluginStates = EMPTY_PLUGIN_STATES
+  private _keptOnReset = new Set<string>()
 
   constructor(
     threadId: string | undefined,
@@ -85,6 +86,11 @@ export class Conversation {
     return true
   }
 
+  /** Marks a plugin slot that `reset()` carries into the new conversation (ADR 0026). */
+  keepOnReset(key: string) {
+    this._keptOnReset.add(key)
+  }
+
   restore(snapshot: SessionSnapshot) {
     this.threadId = snapshot.threadId
     this._messages = snapshot.messages
@@ -121,12 +127,13 @@ export class Conversation {
     this._attributes = EMPTY_ATTRIBUTES
     this._seenCallIds = []
     const prevPlugins = this._plugins
-    this._plugins = EMPTY_PLUGIN_STATES
+    const kept = Object.keys(prevPlugins).filter((key) => this._keptOnReset.has(key))
+    this._plugins = kept.length === 0 ? EMPTY_PLUGIN_STATES : Object.freeze(Object.fromEntries(kept.map((key) => [key, prevPlugins[key]])))
     this.onMessages(this._messages)
     this.onState(this._state)
     if (hadAttributes) this.onAttributes(this._attributes, 'reset')
     for (const key of Object.keys(prevPlugins)) {
-      this.onPluginState(key, undefined, 'reset')
+      if (!this._keptOnReset.has(key)) this.onPluginState(key, undefined, 'reset')
     }
   }
 

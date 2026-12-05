@@ -7,7 +7,7 @@ import { Conversation } from './conversation.js'
 import { EventBus } from './events.js'
 import { createId } from './id.js'
 import { API_VERSION, PluginContext, purposeOf, type Plugin } from './plugin.js'
-import { isJsonValue, isPluginSlotKey, MAX_PLUGIN_SLOTS, type PluginSlot } from './plugin-state.js'
+import { isJsonValue, isPluginSlotKey, MAX_PLUGIN_SLOTS, type PluginSlot, type PluginSlotOptions } from './plugin-state.js'
 import type {
   ActionInvocation,
   Events,
@@ -181,6 +181,8 @@ export class H4B {
   private erased = new Set<Plugin<any>>()
   private reconciling: Promise<void> = Promise.resolve()
   private saving: Promise<void> = Promise.resolve()
+  /** `reset` policy of each slot key, fixed by the first `slot()` call that gives one. */
+  private slotPolicies = new Map<string, 'clear' | 'keep'>()
   private _exposures: readonly Exposure[] = []
 
   constructor(private options: H4BOptions = {}) {
@@ -952,7 +954,21 @@ export class H4B {
    * (ADR 0024). Plugins should prefer `ctx.slot(key?)`, which defaults `key` to
    * the plugin's name and cleans up subscriptions on dispose.
    */
-  slot<T = unknown>(key: string): PluginSlot<T> {
+  slot<T = unknown>(key: string, options: PluginSlotOptions = {}): PluginSlot<T> {
+    const reset = options.reset
+    // The first call that says `reset` fixes the policy; calls without it only read and write.
+    if (reset && isPluginSlotKey(key)) {
+      const known = this.slotPolicies.get(key)
+      if (known === undefined) {
+        this.slotPolicies.set(key, reset)
+        if (reset === 'keep') this.conversation.keepOnReset(key)
+      } else if (known !== reset) {
+        this.emit('error', {
+          error: new Error(`[h4b] plugin slot "${key}" already uses reset: '${known}'; reset: '${reset}' was ignored.`),
+          source: 'plugin.state',
+        })
+      }
+    }
     const clear = () => {
       if (!isPluginSlotKey(key)) {
         this.emit('error', { error: new Error(`[h4b] invalid plugin slot key: ${key}`), source: 'plugin.state' })
@@ -1026,12 +1042,13 @@ export class H4B {
     return this._exposures
   }
 
-  /** Starts a new thread and clears stored history. */
+  /** Starts a new thread and clears stored history. Slots marked `reset: 'keep'` move to the new thread and are saved with it. */
   async reset(threadId?: string) {
     this.abort({ clearQueue: true })
     this._exposures = []
     this.conversation.reset(threadId)
     await this.get('storage')?.clear()
+    if (Object.keys(this.conversation.pluginStates).length > 0) await this.persist()
   }
 
   /* ------------------------------------------------------------------------ */

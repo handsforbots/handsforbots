@@ -179,4 +179,19 @@ describe('tab-sync', () => {
       expect(tabB.slot('plugin-b').get()).toBeUndefined()
     })
   })
+  it("carries a slot kept on reset (reset: 'keep') to the other tabs with the new thread", async () => {
+    const createChannel = bus()
+    const tabA = await createH4B({ threadId: 't1', memory: false, plugins: [tabSync({ createChannel, throttleMs: 0 })] }).start()
+    const tabB = await createH4B({ threadId: 't1', memory: false, plugins: [tabSync({ createChannel, throttleMs: 0 })] }).start()
+    tabA.slot('lens', { reset: 'keep' }).set('expert')
+    tabA.slot('focus').set('pricing')
+    await eventually(() => expect(tabB.slot('focus').get()).toBe('pricing'))
+
+    await tabA.reset('t2')
+    await eventually(() => {
+      expect(tabB.conversation.threadId).toBe('t2')
+      expect(tabB.slot('lens').get()).toBe('expert')
+      expect(tabB.slot('focus').get()).toBeUndefined()
+    })
+  })
 })

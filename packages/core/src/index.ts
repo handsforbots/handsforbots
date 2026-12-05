@@ -75,6 +75,7 @@ export {
   MAX_PLUGIN_SLOTS,
   MAX_PLUGIN_STATE_DEPTH,
   type PluginSlot,
+  type PluginSlotOptions,
   type PluginSlotReason,
   type PluginStates,
 } from './plugin-state.js'

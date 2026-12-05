@@ -21,6 +21,17 @@ export type PluginSlot<T = unknown> = {
   subscribe(listener: (value: T | undefined, reason: PluginSlotReason) => void): () => void
 }
 
+export type PluginSlotOptions = {
+  /**
+   * What `h4b.reset()` does to the slot: `'clear'` (default) removes it with
+   * the messages; `'keep'` carries it into the new conversation, for choices
+   * that outlive one conversation (a profile or lens the person picked). A
+   * kept slot is still stored with the conversation, so it still goes when
+   * the storage key or TTL expires and when `persistence` is revoked.
+   */
+  reset?: 'clear' | 'keep'
+}
+
 /** At most this many plugin slots per conversation. */
 export const MAX_PLUGIN_SLOTS = 64
 /** Maximum nesting depth of a plugin slot's JSON value. */

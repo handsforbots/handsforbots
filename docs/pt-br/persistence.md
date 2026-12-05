@@ -58,6 +58,14 @@ const topicPlugin = definePlugin({
 
 As chaves seguem `/^[a-z][a-z0-9_.:-]{0,63}$/` (bloqueando chaves de prototype pollution) e os valores devem ser JSON planos serializáveis (até 64 slots, profundidade 32). Escritas inválidas emitem `error` (`source: 'plugin.state'`) sem quebrar o turno. Como o storage do navegador é entrada não confiável, cada plugin deve validar o formato de `slot.get()` ao ler.
 
+Por padrão, `h4b.reset()` limpa o slot. Para uma escolha que deve durar mais que uma conversa na mesma sessão do navegador (um perfil ou lente que a pessoa escolheu), passe **`reset: 'keep'`**:
+
+```ts
+const lente = ctx.slot<string>('lente', { reset: 'keep' })
+```
+
+O `reset()` então leva o slot para a thread nova e o salva na hora (a conversa nova começa sem mensagens e só com os slots mantidos), e o `tab-sync` o leva às outras abas. Ele continua dentro do snapshot da conversa, então ainda some quando a chave do storage ou o TTL expira, e revogar `persistence` o apaga do storage como as mensagens (fica na memória até a página recarregar, [ADR 0010](../adr/0010-consentimento.md)). A primeira chamada de `slot()` que informa `reset` fixa a política da chave; uma posterior diferente é ignorada com `error` (`plugin.state`). Chamadas sem `reset` só leem e escrevem.
+
 ```ts
 import { httpSummarizer, memory } from '@handsforbots/memory'
 
