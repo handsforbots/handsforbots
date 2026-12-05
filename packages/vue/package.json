@@ -49,6 +49,6 @@
     "@handsforbots/core": "workspace:^",
     "@handsforbots/voice": "workspace:^",
     "jsdom": "^31.0.1",
-    "vue": "^3.5.45"
+    "vue": "^3.5.46"
   }
 }

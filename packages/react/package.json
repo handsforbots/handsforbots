@@ -48,7 +48,7 @@
   "devDependencies": {
     "@handsforbots/core": "workspace:^",
     "@testing-library/react": "^16.3.0",
-    "@types/react": "^19.1.0",
+    "@types/react": "^19.3.3",
     "jsdom": "^31.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
