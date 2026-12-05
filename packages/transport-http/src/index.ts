@@ -252,6 +252,8 @@ export function defaultBody(request: TurnRequest, session?: string) {
     thread_id: request.threadId,
     session_id: session,
     turn_id: request.turnId,
+    /** Idempotency key of this request (`TurnRequest.requestId`): same on a retry, new per round and turn. */
+    request_id: request.requestId,
     message: last?.role === 'user' ? partsText(last.parts) : undefined,
     messages: toChatMessages(request.messages),
     context: contextObject(request.context),

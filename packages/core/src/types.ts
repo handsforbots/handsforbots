@@ -304,6 +304,13 @@ export type Confirmer = (request: ConfirmRequest) => Promise<boolean>
 export type TurnRequest = {
   threadId: string
   turnId: string
+  /**
+   * Stable key of this request: `<turnId>.<round>`, where round 0 is the
+   * first request of the turn and each action round trip adds one. The same
+   * if a transport retries the request; different for the next round and the
+   * next turn. Send it as an idempotency key.
+   */
+  requestId: string
   /** Full history, including the user message of this turn. */
   messages: Message[]
   /** Context signals currently held by the kernel. */

@@ -22,7 +22,7 @@ The docs give ideas per package. They are illustrations, not the supported cases
 | Package | Import | Needs | Comes with | Capability |
 |---|---|---|---|---|
 | `core` | `createH4B`, `definePlugin`, `withConsent`, `pickVariant`, `readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, `selectByDevice`, source helpers | — | `memory` | Kernel: conversation, actions, queue, router, interceptors, consent, sources, device capabilities |
-| `transport-agui` | `agui({ url \| agent, headers?, forwardedProps?, maxEventBytes? })` | `core` | `@ag-ui/core` | AG-UI agents (HTTP + SSE or an agent object) |
+| `transport-agui` | `agui({ url \| agent, headers?, forwardedProps?, maxEventBytes?, idempotencyHeader?, retry? })`; backend: `readAguiSignals`, `readAguiRequestKeys` from `/server` | `core` | `@ag-ui/core` | AG-UI agents (HTTP + SSE or an agent object) |
 | `transport-http` | `http(...)`, `universalLLM(...)`, `openAICompatible(...)` | `core` | — | Your HTTP API, the v1 UniversalLLM format, `/chat/completions` |
 | `transport-ai-sdk` | `aiSdk({ url, headers?, body?, fetch?, maxEventBytes?, maxResponseBytes? })` | `core` | — | A Vercel AI SDK UI message stream route |
 | `transport-rasa` | `rasa({ url, sender?, metadata?, reportActionResults? })` | `core` | — | Rasa REST channel; no history, no tools |
@@ -43,7 +43,7 @@ The docs give ideas per package. They are illustrations, not the supported cases
 | `a2ui` | `a2ui({ catalogs?, allowActions?, reportDataModel?, reportCapabilities? })`, `A2UIService` (`processor`, `getState`, `getSurface`, `subscribe`, `process`, `dispatchAction`, `deleteSurface`) | `core` | `@a2ui/web_core` | Headless A2UI 1.0 surface host, leaving rendering to the host app |
 | `cues` | `cues({ channels, rules?, classify?, report?, action?, sync? })`; `/server`: `readCuesState` | `core` | — | Closed-vocabulary presentation states |
 | `captions` | `captions({ scope?, follow?, pace?, cutOnInterrupt? })`, `createCadence` (`/cadence`), `renderCaption` & `<h4b-caption>` (`/element`) | `core` | `voice`, `widget`, `react`, `vue` | Word-by-word captions and reading cadence (with or without voice); headless store, per-message `forMessage()`, renderer and custom element |
-| `conversation-state` | `conversationState({...})`, `httpStateUpdater`; `/server`: `readConversationState`, `stateUpdateSchema`, `conversationStatePrompt` | `core` | — | Checked, sourced conversation state |
+| `conversation-state` | `conversationState({...})`, `httpStateUpdater`; `/server`: `readConversationState` (typed with `defineSections`), `conversationStatePatch`, `stateUpdateSchema`, `conversationStatePrompt` | `core` | — | Checked, sourced conversation state |
 | `memory` | `memory({...})`, `httpSummarizer`, `localSummary`, `groupTurns` | `core` | — | Turns sent and kept, compaction (mounted by default) |
 | `storage-local` | `storageLocal({...})`, `cookieKey`, `backendKey` | `core` | — | Encrypted browser persistence |
 | `storage-backend` | `storageBackend({ url, ... })` | `core` | — | Server persistence |

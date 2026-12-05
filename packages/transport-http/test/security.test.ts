@@ -143,6 +143,7 @@ async function collect(transport: ReturnType<typeof createHttpTransport>, text: 
   const request = {
     threadId: 't',
     turnId: 'turn',
+    requestId: 'turn.0',
     messages: [{ id: 'm', role: 'user' as const, parts: [{ type: 'text' as const, text }], modality: 'text' as const, source: 'x', createdAt: 0 }],
     context: [],
     actions: [],

@@ -1263,6 +1263,7 @@ export class H4B {
       const request = await this.runHooks('request.before', {
         threadId: this.conversation.threadId,
         turnId,
+        requestId: `${turnId}.${roundIndex}`,
         messages: this.conversation.messages,
         context: this.context,
         actions: this.actions.describe('assistant'),

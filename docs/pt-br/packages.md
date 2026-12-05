@@ -57,7 +57,7 @@ npm install @handsforbots/core@alpha @handsforbots/transport-http@alpha @handsfo
 
 O runtime headless. Entradas viram sinais, sinais viram turnos, o backend responde com estímulos (mensagens, chamadas de ação, efeitos na interface, estado compartilhado). Sua interface declara as **ações** uma vez e elas ficam disponíveis para o assistente (tool calls), para a pessoa (comandos diretos) e para agentes do navegador, com as mesmas regras de validação, confirmação e origem. Também tem interceptadores, consentimento, fontes e citações, atributos da conversa para experimentos e utilitários de capacidade do dispositivo (`readDeviceCapabilities`, `selectByDevice`, `classifyDeviceTier`, `matchesDevice`).
 
-- **Precisa de:** nada. O `@handsforbots/memory` vem junto e é montado por padrão.
+- **Precisa de:** nada. O `@handsforbots/memory` vem junto e é montado por padrão. O `@handsforbots/core/schema` tem só o validador de JSON Schema, para validar argumentos de tool calls no seu backend.
 - **Instalação:**
 
   ```bash
@@ -76,7 +76,7 @@ Instale um. Todos enviam o histórico, os sinais de contexto da tela e as suas a
 
 Fala [AG-UI](https://docs.ag-ui.com), o protocolo de eventos que muitos frameworks de agentes já servem (runtime do CopilotKit, LangGraph, Mastra, PydanticAI…). HTTP POST + SSE para uma URL, ou qualquer objeto de agente AG-UI.
 
-- **Precisa de:** `@handsforbots/core`. O `@ag-ui/core` vem junto; o `@ag-ui/client` só se você passar seu próprio `HttpAgent`.
+- **Precisa de:** `@handsforbots/core`. O `@ag-ui/core` vem junto; o `@ag-ui/client` só se você passar seu próprio `HttpAgent`. O `@handsforbots/transport-agui/server` lê os sinais de contexto e a chave de idempotência da requisição no seu backend.
 - **Instalação:**
 
   ```bash

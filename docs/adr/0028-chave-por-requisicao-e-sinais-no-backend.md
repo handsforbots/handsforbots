@@ -1,0 +1,15 @@
+# 0028 — Chave por requisição, retry do AG-UI e leitura de sinais no backend
+
+**Contexto.** Um backend em produção precisava de três coisas que o H4B não dava. (1) Distinguir a repetição de uma requisição de um turno novo: o AG-UI mandava um `runId` aleatório por chamada e nenhum id do turno, e um turno pode chamar o transporte várias vezes (uma rodada por ida e volta de ação, `kernel.ts` `runTransport`). (2) Ler as partes `data` dos sinais de contexto: o AG-UI só aceita texto em `context[].value`, então elas chegam como linhas `nome: {json}`, e cada backend fazia `indexOf('{')` e `JSON.parse` à mão. (3) Validar os argumentos de uma tool call no backend contra o próprio schema: o validador existia no core, mas importar a raiz traz o kernel.
+
+**Decisão.**
+
+- **`TurnRequest.requestId = <turnId>.<rodada>`.** Rodada 0 na primeira requisição do turno, +1 por ida e volta de ação. Igual se o transporte repete a requisição; diferente na rodada e no turno seguintes. É obrigatório no tipo (quebra só quem monta um `TurnRequest` à mão).
+- **No AG-UI, no corpo por padrão.** `forwardedProps.h4b = { turnId, requestId }` quando `forwardedProps` é objeto ou não foi passado (outro valor fica como está). O header (`idempotencyHeader: true` → `Idempotency-Key`, ou um nome) é opcional, porque um header novo numa requisição cross-origin precisa que o CORS do backend o libere. O `runId` continua aleatório por run e se repete só no retry. No `http`, `request_id` no `defaultBody`; o header fica com a função `headers`, que já recebe a requisição.
+- **`retry: { attempts, delayMs? }` no AG-UI.** Só antes do primeiro evento (erro de rede ou HTTP 408, 425, 429, 500, 502, 503, 504), com a mesma entrada, espera dobrando a cada tentativa e abortável. Depois que um evento chegou, a falha é final: repetir duplicaria texto e ações na página. Desligado por padrão.
+- **Mesma mensagem enviada duas vezes é turno novo.** O H4B não sabe se a pessoa quis repetir; não há deduplicação por texto.
+- **`@handsforbots/transport-agui/server`**, sem navegador, core nem `@ag-ui/*`: `readAguiSignals(context, nomes, { maxChars, maxDepth })` lê só os nomes pedidos, prefere o sinal cuja chave é o nome (para texto de outro sinal não se passar por ele), recusa valor grande, profundo ou que não é JSON, descarta `__proto__`/`constructor`/`prototype` e nunca lança; `readAguiRequestKeys(forwardedProps)`. O formato enviado não muda.
+- **`@handsforbots/core/schema`** exporta só `validateJsonSchema` e `JsonSchemaValidationError` (o arquivo não importa nada). O backend valida contra a cópia dele do schema, nunca contra `RunAgentInput.tools`, que vem do navegador.
+- **Ações que gravam** continuam com `ctx.callId` como chave de idempotência (ROADMAP, 2026-11-14); nada muda.
+
+**Consequências.** O backend consegue responder a uma repetição sem refazer o trabalho e lê sinais e argumentos sem parsing próprio. A chave vem do navegador: serve para deduplicar, não para autorizar. O `retry` não cobre a queda no meio do stream; isso pediria retomar a run, que o AG-UI não define. Referências em [references](../en-us/references.md#idempotency-and-retries).

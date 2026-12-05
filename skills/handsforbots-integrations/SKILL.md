@@ -48,6 +48,16 @@ Backend side (`RunAgentInput`): `messages` (with tool calls and `tool` results),
 | `h4b.sources` | `{ messageId?, sources: [...] }` | sources of the message |
 | `h4b.citations` | `{ messageId?, citations }` | citations into its text |
 
+Reading it on the backend, from `@handsforbots/transport-agui/server` (no browser, core or `@ag-ui/*` imports):
+
+```ts
+import { readAguiRequestKeys, readAguiSignals } from '@handsforbots/transport-agui/server'
+const { 'app.focus': focus } = readAguiSignals(input.context, ['app.focus']) // data parts by name, JSON parsed defensively (size, depth, prototype keys)
+const keys = readAguiRequestKeys(input.forwardedProps) // { turnId, requestId }: requestId = `${turnId}.${round}`, same on a retry
+```
+
+Never hand-parse the `name: {json}` lines of `context`. Validate tool-call arguments against the backend's own schema with `validateJsonSchema` from `@handsforbots/core/schema`, never against `input.tools`. Transport options: `idempotencyHeader: true` (sends `Idempotency-Key`; CORS must allow it), `retry: { attempts, delayMs? }` (only failures before the first event, same input).
+
 Sources are not sent back in the history. `ACTIVITY_SNAPSHOT` and `ACTIVITY_DELTA` events with `activityType: 'a2ui-surface'` (`A2UI_ACTIVITY_TYPE`, emitted by `@ag-ui/a2ui-middleware`) map directly to `ui.surface` (`kind: 'a2ui'`, `op: 'snapshot' | 'delta'`), while other activity types stay as `agui.ACTIVITY_*`.
 
 ## Your own HTTP endpoint
@@ -55,7 +65,7 @@ Sources are not sent back in the history. `ACTIVITY_SNAPSHOT` and `ACTIVITY_DELT
 `http({ url })` POSTs, by default:
 
 ```json
-{ "thread_id": "…", "session_id": "…", "turn_id": "…", "message": "last user text",
+{ "thread_id": "…", "session_id": "…", "turn_id": "…", "request_id": "<turn_id>.<round>", "message": "last user text",
   "messages": [/* chat format: role, content, tool_calls, tool messages */],
   "context": { "orders.view": [{ "filter": "late" }] },
   "tools": [{ "type": "function", "function": { "name": "filter_orders", "description": "…", "parameters": { } } }],

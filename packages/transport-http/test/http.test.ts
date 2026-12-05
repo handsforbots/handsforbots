@@ -196,3 +196,16 @@ describe('presets', () => {
     expect(textOf(result.messages.at(-1)!)).toBe('Olá do Ollama')
   })
 })
+
+describe('idempotency key', () => {
+  it('sends request_id in the default body; the headers function can also put it in a header', async () => {
+    const server = fakeServer(() => json({ response: 'ok' }))
+    const h4b = await createH4B({ memory: false, plugins: [http({ url: '/chat', fetch: server.fetch, headers: (request) => ({ 'Idempotency-Key': request.requestId }) })] }).start()
+    await h4b.ask('oi')
+    await h4b.ask('de novo')
+    const [first, second] = server.calls
+    expect(first!.body.request_id).toBe(`${first!.body.turn_id}.0`)
+    expect((first!.init.headers as Record<string, string>)['Idempotency-Key']).toBe(first!.body.request_id)
+    expect(second!.body.request_id).not.toBe(first!.body.request_id)
+  })
+})

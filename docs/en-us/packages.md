@@ -57,7 +57,7 @@ npm install @handsforbots/core@alpha @handsforbots/transport-http@alpha @handsfo
 
 The headless runtime. Inputs become signals, signals become turns, the backend answers with stimuli (messages, action calls, effects on the GUI, shared state). Your interface declares **actions** once and they become available to the assistant (tool calls), to the user (direct commands) and to browser agents, under the same validation, confirmation and origin rules. It also has interceptors, consent, sources and citations, conversation attributes for experiments, and device capability helpers (`readDeviceCapabilities`, `selectByDevice`, `classifyDeviceTier`, `matchesDevice`).
 
-- **Needs:** nothing. `@handsforbots/memory` comes with it and is mounted by default.
+- **Needs:** nothing. `@handsforbots/memory` comes with it and is mounted by default. `@handsforbots/core/schema` has only the JSON Schema validator, for validating tool-call arguments on your backend.
 - **Install:**
 
   ```bash
@@ -76,7 +76,7 @@ Install one. They all send the history, the context signals of the screen and yo
 
 Speaks [AG-UI](https://docs.ag-ui.com), the event protocol many agent frameworks already serve (CopilotKit runtime, LangGraph, Mastra, PydanticAI…). HTTP POST + SSE to a URL, or any AG-UI agent object.
 
-- **Needs:** `@handsforbots/core`. `@ag-ui/core` comes with it; `@ag-ui/client` only if you pass your own `HttpAgent`.
+- **Needs:** `@handsforbots/core`. `@ag-ui/core` comes with it; `@ag-ui/client` only if you pass your own `HttpAgent`. `@handsforbots/transport-agui/server` reads context signals and the request's idempotency key on your backend.
 - **Install:**
 
   ```bash

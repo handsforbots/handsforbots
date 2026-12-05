@@ -201,6 +201,16 @@ Supports [ADR 0019](../adr/0019-estado-explicito-da-conversa.md) and [Explicit c
 | [ReacTOD (TrustNLP 2026)](https://aclanthology.org/2026.trustnlp-main.21/) | A symbolic validator checks each dialogue-state change before applying it; format errors and model hallucinations otherwise cascade into wrong actions | Every operation is checked deterministically (shape, section, evidence, quote) and rejected with a reason the model sees |
 | [Anthropic: effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) | Structured note-taking kept outside the context window, alongside compaction | The state as notes the backend reads each turn, apart from the raw history |
 
+## Idempotency and retries
+
+Supports [ADR 0028](../adr/0028-chave-por-requisicao-e-sinais-no-backend.md). Accessed 2026-12-04.
+
+| Source | What it is | Use in H4B |
+|---|---|---|
+| [The Idempotency-Key HTTP header field (IETF draft)](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) | A request header carrying a unique key, so a server can recognize a retried non-idempotent request (POST) and answer it without doing the work again | The name of `idempotencyHeader: true`; `requestId` as the key |
+| [AG-UI: RunAgentInput](https://docs.ag-ui.com/sdk/js/core/types) | The run input: `threadId`, `runId`, `messages`, `tools`, `context` (text values), `state`, `forwardedProps` | Why the key goes in `forwardedProps` and data parts are lines of text in `context` |
+| [Fetch: CORS-safelisted request headers](https://fetch.spec.whatwg.org/#cors-safelisted-request-header) | Headers a cross-origin request may send without the server listing them in `Access-Control-Allow-Headers` | Why the header is opt-in and the key goes in the body by default |
+
 ## Distribution: packages and agent skills
 
 Supports [Packages](./packages.md), the [skills](../../skills/README.md) and the plugin manifest in `.claude-plugin/`. Accessed 2026-11-16.

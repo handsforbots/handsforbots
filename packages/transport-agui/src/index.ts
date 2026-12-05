@@ -48,7 +48,24 @@ export type AguiTransportOptions = {
   /** Max bytes buffered for one SSE event while scanning. Default 1 MiB. */
   maxEventBytes?: number
   fetch?: typeof fetch
+  /**
+   * Also sends the request's idempotency key (`TurnRequest.requestId`) as an
+   * HTTP header (with `url`): `true` for `Idempotency-Key`, or a header name.
+   * Off by default, because a new header on a cross-origin request needs the
+   * backend's CORS to allow it. The key always goes in `forwardedProps.h4b`.
+   */
+  idempotencyHeader?: boolean | string
+  /**
+   * Retries a run that failed before its first event (network error, or
+   * HTTP 408, 425, 429, 500, 502, 503, 504), with the same input: same
+   * `runId` and idempotency key. Once an event arrived, a failure is final.
+   * `delayMs` (default 500) doubles at each attempt.
+   */
+  retry?: { attempts: number; delayMs?: number }
 }
+
+/** What H4B adds to `forwardedProps.h4b` (when `forwardedProps` is an object or absent). */
+export type AguiForwardedH4B = { turnId: string; requestId: string }
 
 /**
  * CUSTOM event names that map to H4B stimuli, so any AG-UI backend can drive
@@ -83,18 +100,62 @@ export function createAguiTransport(options: AguiTransportOptions): Transport {
     async *run(request, signal) {
       const input = await toAguiInput(request, options.forwardedProps)
       const mapper = createEventMapper()
-      let events: AsyncIterable<BaseEvent>
-      if (options.agent) {
-        const agent: AguiRunner & { abortRun?: () => void } =
-          typeof options.agent === 'function' ? options.agent() : options.agent
-        events = iterate(agent.run(input), signal, () => agent.abortRun?.())
-      } else {
-        const headers = typeof options.headers === 'function' ? await options.headers() : options.headers
-        events = postSSE(options.url!, input, headers ?? {}, signal, options.fetch ?? globalThis.fetch, options.maxEventBytes)
+      const keyHeader = options.idempotencyHeader === true ? 'Idempotency-Key' : options.idempotencyHeader || undefined
+      const attempts = Math.max(0, Math.floor(options.retry?.attempts ?? 0))
+      for (let attempt = 0; ; attempt++) {
+        let events: AsyncIterable<BaseEvent>
+        if (options.agent) {
+          const agent: AguiRunner & { abortRun?: () => void } =
+            typeof options.agent === 'function' ? options.agent() : options.agent
+          events = iterate(agent.run(input), signal, () => agent.abortRun?.())
+        } else {
+          const headers = typeof options.headers === 'function' ? await options.headers() : options.headers
+          events = postSSE(
+            options.url!,
+            input,
+            { ...(keyHeader ? { [keyHeader]: request.requestId } : {}), ...headers },
+            signal,
+            options.fetch ?? globalThis.fetch,
+            options.maxEventBytes,
+          )
+        }
+        let started = false
+        try {
+          for await (const event of events) {
+            started = true
+            yield* mapper(event)
+          }
+          return
+        } catch (error) {
+          if (started || attempt >= attempts || signal.aborted || !retryable(error)) throw error
+        }
+        await sleep((options.retry?.delayMs ?? 500) * 2 ** attempt, signal)
+        if (signal.aborted) return
       }
-      for await (const event of events) yield* mapper(event)
     },
   }
+}
+
+const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
+
+/** A network failure (fetch rejects with a TypeError) or a status worth trying again. */
+function retryable(error: unknown): boolean {
+  const status = (error as { status?: unknown })?.status
+  if (typeof status === 'number') return RETRY_STATUS.has(status)
+  return error instanceof TypeError
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted || ms <= 0) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
 }
 
 /** POSTs a RunAgentInput and yields the AG-UI events of the SSE response. */
@@ -164,6 +225,8 @@ function parseSSEBlock(block: string): BaseEvent | undefined {
 /* -------------------------------------------------------------------------- */
 
 export async function toAguiInput(request: TurnRequest, forwardedProps?: unknown): Promise<RunAgentInput> {
+  const h4b: AguiForwardedH4B = { turnId: request.turnId, requestId: request.requestId }
+  const plain = forwardedProps === undefined || (typeof forwardedProps === 'object' && forwardedProps !== null && !Array.isArray(forwardedProps))
   return {
     threadId: request.threadId,
     runId: createId('run'),
@@ -176,7 +239,8 @@ export async function toAguiInput(request: TurnRequest, forwardedProps?: unknown
       parameters: action.parameters,
     })),
     context: request.context.map(toAguiContext),
-    forwardedProps: forwardedProps ?? {},
+    // The idempotency key travels in the body: no CORS change needed. A non-object forwardedProps is left as it is.
+    forwardedProps: plain ? { ...(forwardedProps as Record<string, unknown> | undefined), h4b } : forwardedProps,
   }
 }
 

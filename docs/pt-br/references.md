@@ -201,6 +201,16 @@ Apoia o [ADR 0019](../adr/0019-estado-explicito-da-conversa.md) e [Estado explí
 | [ReacTOD (TrustNLP 2026)](https://aclanthology.org/2026.trustnlp-main.21/) | Um validador simbólico confere cada mudança de estado do diálogo antes de aplicá-la; sem isso, erros de formato e alucinações do modelo viram ações erradas em cascata | Cada operação é conferida de forma determinística (forma, seção, evidência, trecho) e recusada com um motivo que o modelo vê |
 | [Anthropic: engenharia de contexto eficaz para agentes](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) | Anotações estruturadas guardadas fora da janela de contexto, ao lado da compactação | O estado como anotações que o backend lê a cada turno, separadas do histórico bruto |
 
+## Idempotência e novas tentativas
+
+Apoia o [ADR 0028](../adr/0028-chave-por-requisicao-e-sinais-no-backend.md). Acesso em 2026-12-04.
+
+| Fonte | O que é | Uso no H4B |
+|---|---|---|
+| [O header HTTP Idempotency-Key (rascunho IETF)](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) | Um header com uma chave única, para o servidor reconhecer uma requisição não idempotente (POST) repetida e respondê-la sem refazer o trabalho | O nome de `idempotencyHeader: true`; o `requestId` como chave |
+| [AG-UI: RunAgentInput](https://docs.ag-ui.com/sdk/js/core/types) | A entrada da run: `threadId`, `runId`, `messages`, `tools`, `context` (valores em texto), `state`, `forwardedProps` | Por que a chave vai em `forwardedProps` e as partes `data` são linhas de texto no `context` |
+| [Fetch: headers de requisição liberados pelo CORS](https://fetch.spec.whatwg.org/#cors-safelisted-request-header) | Headers que uma requisição cross-origin pode mandar sem o servidor listá-los em `Access-Control-Allow-Headers` | Por que o header é opcional e a chave vai no corpo por padrão |
+
 ## Distribuição: pacotes e skills para agentes
 
 Apoia [Pacotes](./packages.md), as [skills](../../skills/README.md) e o manifesto de plugin em `.claude-plugin/`. Acesso em 2026-11-16.

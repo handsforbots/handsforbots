@@ -20,7 +20,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./schema": "./src/json-schema.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -28,6 +29,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./schema": {
+        "types": "./dist/json-schema.d.ts",
+        "import": "./dist/json-schema.js"
       }
     }
   },
