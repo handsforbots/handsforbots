@@ -79,8 +79,8 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@ag-ui/core':
-        specifier: ^1.0.4
-        version: 1.0.4(zod@4.6.7)
+        specifier: ^1.0.5
+        version: 1.0.5(zod@4.6.7)
       '@ag-ui/encoder':
         specifier: ^1.0.4
         version: 1.0.4(zod@4.6.7)
@@ -430,8 +430,8 @@ importers:
   packages/transport-agui:
     dependencies:
       '@ag-ui/core':
-        specifier: ^1.0.4
-        version: 1.0.4(zod@4.6.7)
+        specifier: ^1.0.5
+        version: 1.0.5(zod@4.6.7)
     devDependencies:
       '@ag-ui/client':
         specifier: ^1.0.4
@@ -596,6 +596,14 @@ packages:
       zod:
         optional: true
 
+  '@ag-ui/core@1.0.5':
+    resolution: {integrity: sha512-W7xg7E/bVco3svYxZCp3CMqJ6/fB15U7yAaMS3mhLCwwlJXFzZJ/bGwMqnNrx6Afmj1WmnjFKzliYds+KFXMMQ==}
+    peerDependencies:
+      zod: ^4.6.6
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
   '@ag-ui/encoder@1.0.2':
     resolution: {integrity: sha512-SE8pQ7dpXwtqpD1WzW2Of9h4uZRDPVGZqT7kdrQ17w9+eOxAolqqRybVLBqJTqCZiUNgX0hFUNlAJSOV0z0UDg==}
 
@@ -701,8 +709,8 @@ packages:
     resolution: {integrity: sha512-Y5tqevQaUAZhhj82BpYMNC1ssvLQTVAfwKdm8iy8qwmhvC2/CpcAu8OC+QEtjM7pMk7knx83u1Qj8gzkicyelw==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/runtime@7.29.15':
-    resolution: {integrity: sha512-304gsbbGVmQc+cNGHzwHBlqepYdWLKj3VXCQBGt/EGcV7PUPfKI7kAUNW1FZEOCwlQiLvQjg1JEaAlRQ616h+Q==}
+  '@babel/runtime@7.29.16':
+    resolution: {integrity: sha512-LKBjGopxrQE0aFucNL69OyyyF143MOWUULEOftU3oCgyD35Sy84UUpVnt/sNvTb7ZmCyALSt7om+fojlW35zYQ==}
     engines: {node: '>=6.9.0'}
 
   '@babel/runtime@7.29.7':
@@ -4447,6 +4455,10 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
+  '@ag-ui/core@1.0.5(zod@4.6.7)':
+    optionalDependencies:
+      zod: 4.6.7
+
   '@ag-ui/encoder@1.0.2(zod@4.6.7)':
     dependencies:
       '@ag-ui/core': 1.0.2(zod@4.6.7)
@@ -4571,7 +4583,7 @@ snapshots:
 
   '@babel/runtime@7.29.14': {}
 
-  '@babel/runtime@7.29.15': {}
+  '@babel/runtime@7.29.16': {}
 
   '@babel/runtime@7.29.7': {}
 
@@ -5857,7 +5869,7 @@ snapshots:
   '@testing-library/dom@10.4.2':
     dependencies:
       '@babel/code-frame': 7.29.7
-      '@babel/runtime': 7.29.15
+      '@babel/runtime': 7.29.16
       '@types/aria-query': 5.0.4
       aria-query: 5.3.0
       dom-accessibility-api: 0.5.16
