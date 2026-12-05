@@ -358,7 +358,7 @@ h4b-chat[data-cue-tone='confused'][data-cue-tone-level='3'] .avatar { animation:
 
 Mounted by `createH4B` by default; `createH4B({ memory: { … } })` tunes it, `memory: false` unplugs it, and a `memory(...)` in `plugins` replaces it.
 
-`memory({ send?: 20 | 'all' | 'none', keep?: 100 | 'all', compact?: 'local' | false | Summarizer, maxSummaryChars?: 4000 })`. Counts **turns** (one kernel job: a user message and its answer, a `runAction`, a `push`; messages carry `turnId`). Sends the last `send` turns and folds older ones into the context signal `memory.summary` (`'local'` without an LLM, or `httpSummarizer({ url })` → your backend gets `{ previous, messages }` and answers `{ summary }`); keeps the last `keep` turns in the history, removing only what is already summarized. Service `memory`: `options`, `summary`, `view(request)`, `maintain()`; event `memory.changed`. Guide: [Persistence, memory and privacy](./persistence.md).
+`memory({ send?: 20 | 'all' | 'none', keep?: 100 | 'all', compact?: 'local' | false | Summarizer, maxSummaryChars?: 4000 })`. Counts **turns** (one kernel job: a user message and its answer, a `runAction`, a `push`; messages carry `turnId`). Sends the last `send` turns and folds older ones into the context signal `memory.summary` (`'local'` without an LLM, or `httpSummarizer({ url })` → your backend gets `{ previous, messages }` and answers `{ summary }`); keeps the last `keep` turns in the history, removing only what is already summarized. `compact: false` sends no summary at all; a `Summarizer` that returns `''`/`null` leaves none. Service `memory`: `options`, `summary`, `view(request)`, `maintain()`; event `memory.changed`. Guide: [Persistence, memory and privacy](./persistence.md).
 
 ## storage-local
 

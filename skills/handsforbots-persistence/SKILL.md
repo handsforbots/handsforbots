@@ -24,6 +24,7 @@ Full guide: `docs/en-us/persistence.md` (`docs/pt-br/persistence.md`) in https:/
 createH4B({ memory: { send: 20, keep: 100, compact: 'local', maxSummaryChars: 4000 } }) // defaults
 createH4B({ memory: { send: 'none' } })   // backend/agent keeps the conversation (Rasa, threads)
 createH4B({ memory: { compact: httpSummarizer({ url: '/api/h4b/summary' }) } }) // LLM summary on your server
+createH4B({ memory: { send: 20, compact: false } }) // window only, no summary (conversation-state carries the context)
 createH4B({ memory: false })               // send and keep everything
 createH4B({ plugins: [memory({ send: 30 })] }) // explicit instance replaces the default
 ```
@@ -35,7 +36,7 @@ createH4B({ plugins: [memory({ send: 30 })] }) // explicit instance replaces the
 - Conversation attributes (A/B variants, codes only) live in `SessionSnapshot.attributes`: stored, restored and cleared by `reset()` with the conversation (ADR 0017).
 - Custom plugin state lives in `SessionSnapshot.plugins` via `ctx.slot<T>(key?)` / `h4b.slot<T>(key)` (`get`, `set`, `clear`, `subscribe`; event `plugin.state` with `reason: 'set' | 'clear' | 'restored' | 'reset'`): inherits storage encryption, TTL, `persistence` consent, `storage.before`, `tab-sync` (merged per key on same thread), and `reset()` (ADR 0024). Never write plugin conversation state directly to `localStorage`/`sessionStorage`.
 - The summary lives in `SessionSnapshot.memory` and is stored with the conversation. `reset()` clears it.
-- `httpSummarizer` POSTs `{ previous, messages }` and expects `{ summary }`.
+- `httpSummarizer` POSTs `{ previous, messages }` and expects `{ summary }`. A `Summarizer` returning `''`/`null`/`undefined` leaves no summary; `compact: false` never sends one (a summary saved under an earlier setting included). Saves after a pass go through `h4b.persist()` (`storage.before` applies).
 - Transports no longer cap history themselves; `contextWindow` on `universalLLM` / `openAICompatible` is only an extra, optional cap.
 
 ## Explicit conversation state (optional)

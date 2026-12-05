@@ -55,6 +55,50 @@ describe('memory', () => {
     expect(summaryOf(requests.at(-1)!)).toBeUndefined()
   })
 
+  it('without compaction, send: 20 sends exactly the last 20 turns and keep still trims', async () => {
+    const { h4b, requests, say } = await bot({ send: 20, keep: 22, compact: false })
+    await say(...Array.from({ length: 25 }, (_, i) => `t${i + 1}`))
+    const last = requests.at(-1)!
+    expect(userTexts(last.messages)).toEqual(Array.from({ length: 20 }, (_, i) => `t${i + 6}`))
+    expect(summaryOf(last)).toBeUndefined()
+    expect(userTexts(h4b.messages)).toHaveLength(22)
+    expect(h4b.get('memory')!.summary).toBeUndefined()
+  })
+
+  it('without compaction, a summary saved under another setting is not sent', async () => {
+    const { h4b, requests, say } = await bot({ send: 1, compact: false })
+    h4b.conversation.memory = { summary: 'resumo antigo' }
+    await say('a')
+    expect(summaryOf(requests.at(-1)!)).toBeUndefined()
+  })
+
+  it('a summarizer that returns nothing drops the turns without a summary', async () => {
+    const summarize = vi.fn(() => null)
+    const { h4b, requests, say } = await bot({ send: 1, keep: 1, compact: summarize })
+    await say('a', 'b', 'c')
+    expect(summarize).toHaveBeenCalled()
+    expect(h4b.get('memory')!.summary).toBeUndefined()
+    expect(summaryOf(requests.at(-1)!)).toBeUndefined()
+    expect(userTexts(h4b.messages)).toEqual(['c'])
+  })
+
+  it('saves what a pass changed through persist(), so storage.before runs', async () => {
+    const saved: unknown[] = []
+    const { h4b } = await bot({ send: 1, keep: 1 })
+    h4b.provide('storage', { load: async () => null, save: async (s) => void saved.push(s), clear: async () => {} })
+    h4b.intercept('storage.before', (snapshot) => ({ ...snapshot, state: 'checked' }))
+    const turn = (t: string): Message[] => [
+      { id: `u${t}`, role: 'user', turnId: t, parts: [{ type: 'text', text: t }], modality: 'text', source: 'x', createdAt: 0 },
+      { id: `a${t}`, role: 'assistant', turnId: t, parts: [{ type: 'text', text: `eco ${t}` }], createdAt: 0 },
+    ]
+    // Restored history: the pass runs outside any job, so the memory plugin saves it itself.
+    h4b.conversation.restore({ threadId: 't', messages: [...turn('a'), ...turn('b'), ...turn('c')], state: undefined })
+    await h4b.get('memory')!.maintain()
+    expect(userTexts(h4b.messages)).toEqual(['c'])
+    expect(saved.length).toBeGreaterThan(0)
+    expect(saved.every((s) => (s as { state?: unknown }).state === 'checked')).toBe(true)
+  })
+
   it("'none' sends only the current turn, including its action round trips", async () => {
     let round = 0
     const h4b = await createH4B({ memory: { send: 'none' } }).start()

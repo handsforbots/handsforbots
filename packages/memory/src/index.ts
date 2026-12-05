@@ -4,9 +4,13 @@ import type { Message, Plugin, PluginDefinition, Signal, TurnRequest } from '@ha
 
 /**
  * Summarizes turns that left the window. Receives the previous summary and
- * the turns to fold in (oldest first); returns the new summary.
+ * the turns to fold in (oldest first); returns the new summary. An empty
+ * string, null or undefined leaves no summary: the turns are dropped, for
+ * apps whose context lives elsewhere (such as `@handsforbots/conversation-state`).
  */
-export type Summarizer = (input: { previous?: string; turns: Message[][] }) => string | Promise<string>
+export type Summarizer = (input: { previous?: string; turns: Message[][] }) => Summary | Promise<Summary>
+
+type Summary = string | null | undefined
 
 export type MemoryOptions = {
   /** Turns sent to the assistant with each request: a number, 'all', or 'none' (only the current turn; the backend remembers). Default 20. */
@@ -16,7 +20,8 @@ export type MemoryOptions = {
   /**
    * Turns that leave the `send` window are folded into a summary sent as the
    * context signal `memory.summary`. 'local' (default) builds it without an
-   * LLM; pass a `Summarizer` (e.g. `httpSummarizer`) to use one; false drops them.
+   * LLM; pass a `Summarizer` (e.g. `httpSummarizer`) to use one; false drops
+   * them and sends no summary, not even one saved under another setting.
    */
   compact?: 'local' | false | Summarizer
   /** Maximum summary length in characters (oldest lines go first). Default 4000. */
@@ -75,7 +80,7 @@ const definition: PluginDefinition<MemoryOptions | undefined> = {
         const pending = compact ? turnsAfter(turns, through) : []
         messages = (pending.length > send ? pending : turns.slice(-send)).flat()
       }
-      const context: Signal[] = summary
+      const context: Signal[] = summary && compact
         ? [
             ...request.context.filter((s) => s.key !== SUMMARY_KEY),
             {
@@ -117,7 +122,7 @@ const definition: PluginDefinition<MemoryOptions | undefined> = {
         const pending = turnsAfter(groupTurns(conversation.messages), through)
         const leaving = pending.slice(0, Math.max(0, pending.length - send))
         if (leaving.length > 0) {
-          let next: string
+          let next: Summary
           try {
             next = compact === 'local' ? localSummary(summary, leaving) : await compact({ previous: summary, turns: leaving })
           } catch (error) {
@@ -125,7 +130,7 @@ const definition: PluginDefinition<MemoryOptions | undefined> = {
             next = localSummary(summary, leaving)
           }
           if (ctx.isDisposed || conversation.threadId !== threadId) return // reset meanwhile
-          summary = truncate(next, maxChars)
+          summary = next ? truncate(next, maxChars) : undefined
           through = leaving.at(-1)!.at(-1)!.id
           changed = true
         }
@@ -144,22 +149,17 @@ const definition: PluginDefinition<MemoryOptions | undefined> = {
           conversation.restore({
             ...conversation.snapshot(),
             messages: conversation.messages.filter((m) => !ids.has(m.id)),
-            memory: { summary, through } satisfies MemoryState,
+            memory: memoryState(summary, through),
           })
         }
       } else if (changed) {
-        conversation.memory = { summary, through } satisfies MemoryState
+        conversation.memory = memoryState(summary, through)
       }
       if (!changed) return
       ctx.emit('memory.changed', { summary, removed })
-      // The kernel already saved at the end of the job; save the result of this pass too.
-      if (!ctx.app.busy) {
-        try {
-          await ctx.app.get('storage')?.save(conversation.snapshot())
-        } catch (error) {
-          ctx.emit('error', { error, source: 'storage' })
-        }
-      }
+      // The kernel already saved at the end of the job; save the result of this pass too,
+      // through `persist()` so `storage.before` hooks and the serialized save queue apply.
+      if (!ctx.app.busy) await ctx.app.persist()
     }
 
     // Bring the summary up to date first, so turns leaving the window are never just dropped.
@@ -262,6 +262,10 @@ export function httpSummarizer(options: HttpSummarizerOptions): Summarizer {
     if (typeof summary !== 'string') throw new Error('[h4b] httpSummarizer: the response has no "summary" string')
     return summary
   }
+}
+
+function memoryState(summary: string | undefined, through: string | undefined): MemoryState {
+  return { ...(summary ? { summary } : {}), ...(through ? { through } : {}) }
 }
 
 function truncate(summary: string, max: number): string {
