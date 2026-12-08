@@ -84,6 +84,25 @@ describe('conversationStateSchema', () => {
     expect(valid({ conversation: { state: {} } })).toBe(false)
   })
 
+  it('uses only keywords that common grammar engines implement', () => {
+    const allowed = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'const', 'enum', '$defs', '$ref', 'description', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'minimum'])
+    const used = new Set<string>()
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk)
+      if (!node || typeof node !== 'object') return
+      for (const [key, value] of Object.entries(node)) {
+        used.add(key)
+        if (key === 'properties' || key === '$defs') Object.values(value as object).forEach(walk) // names, not keywords
+        else if (key !== 'const' && key !== 'enum') walk(value)
+      }
+    }
+    walk(conversationStateSchema(sections))
+    expect([...used].filter((key) => !allowed.has(key))).toEqual([])
+    const refs = JSON.stringify(conversationStateSchema(sections)).match(/"\$ref":"[^"]+"/g) ?? []
+    const defs = conversationStateSchema(sections).$defs as Record<string, unknown>
+    for (const ref of refs) expect(JSON.stringify(defs[ref.slice(16, -1)])).not.toContain('$ref') // no recursion
+  })
+
   it('leaves server sections out and works with no evidence rules', () => {
     const schema = conversationStateSchema(sections) as { properties: { ops: { items: { anyOf: Array<{ properties: { section: { const: string } } }> } } } }
     const names = new Set(schema.properties.ops.items.anyOf.map((v) => v.properties.section.const))

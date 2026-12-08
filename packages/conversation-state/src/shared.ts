@@ -307,6 +307,12 @@ export function stateUpdateSchema(sections: Sections = DEFAULT_SECTIONS): Record
  * `reason` on `remove`, the section's `maxChars` and `values`, and evidence
  * where the section requires it. Server sections are left out.
  * `stateUpdateSchema` stays the flatter form for the action's parameters.
+ *
+ * Portable across grammar engines (vLLM/xgrammar, outlines, llguidance):
+ * only `type`, `properties`, `required`, `additionalProperties`, `items`,
+ * `anyOf`, `const`, `enum`, `$defs`/`$ref` (no recursion), `pattern`,
+ * string and array length bounds, `minimum` and `description`. What it can't
+ * say portably (attr key format and count) `applyUpdate` still checks.
  */
 export function conversationStateSchema(sections: Sections = DEFAULT_SECTIONS): Record<string, unknown> {
   const ref = (name: string) => ({ $ref: `#/$defs/${name}` })
@@ -357,12 +363,8 @@ export function conversationStateSchema(sections: Sections = DEFAULT_SECTIONS): 
       reason: { type: 'string', minLength: 1, maxLength: 200 },
       scope: { type: 'string', minLength: 1, maxLength: MAX_SCOPE_CHARS, description: 'The project, product or account it belongs to.' },
       confidence: { type: 'string', enum: [...CONFIDENCE] },
-      attrs: {
-        type: 'object',
-        maxProperties: MAX_ATTRS,
-        propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,31}$' },
-        additionalProperties: { type: ['string', 'number', 'boolean', 'null'], maxLength: MAX_ATTR_CHARS },
-      },
+      // Key format and count are left to applyUpdate: propertyNames and maxProperties break grammar engines.
+      attrs: { type: 'object', description: `Up to ${MAX_ATTRS} short attributes, such as version or date.`, additionalProperties: { type: ['string', 'number', 'boolean', 'null'] } },
       evidence: { type: 'array', maxItems: MAX_EVIDENCE, items: entry(false) },
       messageEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(false) },
       quotedEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(true) },
