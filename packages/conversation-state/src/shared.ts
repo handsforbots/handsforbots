@@ -370,8 +370,18 @@ export function conversationStateSchema(sections: Sections = DEFAULT_SECTIONS): 
   }
 }
 
+export type StatePromptOptions = {
+  /**
+   * Spell out the JSON of an op in the text. Default true. Pass false when
+   * the provider already gets the shape as a schema (`conversationStateSchema`
+   * for structured output, or the action's parameters), to save the tokens.
+   * The rules derived from the sections stay either way.
+   */
+  opShape?: boolean
+}
+
 /** Instructions for the model that keeps the state (system prompt or updater prompt), with the shape of an op. */
-export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): string {
+export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS, options: StatePromptOptions = {}): string {
   const lines = Object.entries(sections).filter(([, s]) => s.writer !== 'server').map(([name, s]) => {
     const rules = [
       s.kind === 'value' ? 'value: set, remove' : `list of at most ${s.max ?? 20}: add, update, remove`,
@@ -387,12 +397,16 @@ export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): 
     'Sections:',
     ...lines,
     ...(server.length ? ['Set by the server (read only, never write them):', ...server.map(([name, s]) => `- ${name}: ${s.description}`)] : []),
-    'Send only changes, never the whole state, as JSON: {"base":<the revision you read>,"ops":[...]}. Each op is one of:',
-    '{"op":"set","section":"<value section>","text":"<claim>"}',
-    '{"op":"add","section":"<list section>","text":"<claim>"}',
-    '{"op":"update","section":"<list section>","id":"<item id>","text":"<claim>"}',
-    '{"op":"remove","section":"<section>","id":"<item id, lists only>","reason":"<why>"}',
-    'set, add and update may also have "scope":"<project>", "confidence":"high"|"medium"|"low", "attrs":{"<key>":"<short value>"} and "evidence":[{"messageId":"<message id>","quote":"<a few words copied exactly>"}]. No other fields.',
+    ...(options.opShape === false
+      ? ['Send only changes (ops), never the whole state, with "base" set to the revision you read. update and remove name the item by id; remove needs a reason.']
+      : [
+          'Send only changes, never the whole state, as JSON: {"base":<the revision you read>,"ops":[...]}. Each op is one of:',
+          '{"op":"set","section":"<value section>","text":"<claim>"}',
+          '{"op":"add","section":"<list section>","text":"<claim>"}',
+          '{"op":"update","section":"<list section>","id":"<item id>","text":"<claim>"}',
+          '{"op":"remove","section":"<section>","id":"<item id, lists only>","reason":"<why>"}',
+          'set, add and update may also have "scope":"<project>", "confidence":"high"|"medium"|"low", "attrs":{"<key>":"<short value>"} and "evidence":[{"messageId":"<message id>","quote":"<a few words copied exactly>"}]. No other fields.',
+        ]),
     'Rules:',
     '- text is one short claim in your own words, never a copied message.',
     '- Do not record guesses as facts. If nobody said it, leave it out or put it in pending.',

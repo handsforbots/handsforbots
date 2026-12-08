@@ -38,6 +38,7 @@ export {
   type Section,
   type Sections,
   type StateOp,
+  type StatePromptOptions,
   type StateUpdate,
   type StateView,
   type ViewItem,

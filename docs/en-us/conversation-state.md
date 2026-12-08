@@ -245,13 +245,13 @@ const acme = stateItems(state, { scope: 'acme' }) // only that project's items
 const system = `${conversationStatePrompt()}\n\nCurrent state:\n${JSON.stringify(state)}`
 ```
 
-`conversationStatePrompt(sections?)` describes the sections, the shape of an op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), which ops fit a value section (`set`, `remove`) and a list (`add`, `update`, `remove`), and that server sections are never written. Enough for a model that writes the state on a call of its own, in plain text.
+`conversationStatePrompt(sections?)` describes the sections, the shape of an op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), which ops fit a value section (`set`, `remove`) and a list (`add`, `update`, `remove`), and that server sections are never written. Enough for a model that writes the state on a call of its own, in plain text. When the provider already gets the shape as a schema (structured output below, or the action's parameters), `conversationStatePrompt(sections, { opShape: false })` leaves the JSON of an op out of the text and keeps the rules derived from the sections. Style, such as "answer with the object only", is up to your own prompt.
 
 When the provider takes structured output, ask for `conversationStateSchema(sections?)`: a JSON Schema of `{ base?, ops }` that fits only ops the page can apply (one variant per section and op, with the section's `maxChars`, `values` and evidence rule; server sections left out). It uses `anyOf`, `const` and `$defs`, so send it without strict mode:
 
 ```ts
 const body = {
-  messages: [{ role: 'system', content: `${conversationStatePrompt(sections)}\n\nCurrent state:\n${JSON.stringify(state)}` }, ...turns],
+  messages: [{ role: 'system', content: `${conversationStatePrompt(sections, { opShape: false })}\n\nCurrent state:\n${JSON.stringify(state)}` }, ...turns],
   response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections) } },
 }
 ```

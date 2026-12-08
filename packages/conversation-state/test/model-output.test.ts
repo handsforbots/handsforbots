@@ -27,6 +27,21 @@ describe('conversationStatePrompt', () => {
     expect(prompt).toMatch(/never all of it/)
     expect(prompt).toMatch(/never a copied message/)
   })
+
+  it('leaves the JSON of an op out with opShape: false, keeping the rules derived from the sections', () => {
+    const full = conversationStatePrompt(sections)
+    const short = conversationStatePrompt(sections, { opShape: false })
+    expect(short.length).toBeLessThan(full.length)
+    expect(short).not.toContain('"op":')
+    expect(short).not.toContain('"messageId"')
+    expect(short).toMatch(/- goal: .*value: set, remove/)
+    expect(short).toMatch(/- facts: .*list of at most 25: add, update, remove; .*needs evidence with a quote/)
+    expect(short).toContain('read only, never write them):\n- searchFocus')
+    expect(short).toMatch(/never all of it/)
+    expect(short).toMatch(/"base"/)
+    expect(short).toMatch(/remove needs a reason/)
+    expect(conversationStatePrompt(sections, { opShape: true })).toBe(full)
+  })
 })
 
 describe('conversationStateSchema', () => {
