@@ -54,6 +54,7 @@ Installed by the host app only when it uses the matching package or provider.
 | [fast-check](https://fast-check.dev) (`fast-check`) | Property-based XSS tests of the widget's Markdown | MIT |
 | [Testing Library](https://testing-library.com) (`@testing-library/react`) | React tests | MIT |
 | [Zod](https://zod.dev) (`zod`) | Schemas in tests and examples | MIT |
+| [Ajv](https://ajv.js.org) (`ajv`) | Checks in tests that `conversationStateSchema` is valid JSON Schema and accepts and rejects the right ops | MIT |
 | [React DOM](https://react.dev) (`react-dom`) | React tests and `examples/react-agui` | MIT |
 | [AG-UI](https://github.com/ag-ui-protocol/ag-ui) (`@ag-ui/client`, `@ag-ui/encoder`) | `transport-agui` tests and the mock agent of `examples/react-agui` | MIT |
 | [Vercel AI SDK](https://ai-sdk.dev) (`ai`) | `transport-ai-sdk` tests against the real `streamText` | Apache-2.0 |

@@ -238,13 +238,25 @@ state.revert(3, 'the model got lost')
 `@handsforbots/conversation-state/server` runs without the browser or the core:
 
 ```ts
-import { conversationStatePrompt, readConversationState, stateItems, stateUpdateSchema } from '@handsforbots/conversation-state/server'
+import { conversationStatePrompt, conversationStateSchema, readConversationState, stateItems } from '@handsforbots/conversation-state/server'
 
 const state = readConversationState(body.context) // AG-UI context, HTTP context object, signals or the value
 const acme = stateItems(state, { scope: 'acme' }) // only that project's items
 const system = `${conversationStatePrompt()}\n\nCurrent state:\n${JSON.stringify(state)}`
-// structured output for a separate updater: stateUpdateSchema()
 ```
+
+`conversationStatePrompt(sections?)` describes the sections, the shape of an op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), which ops fit a value section (`set`, `remove`) and a list (`add`, `update`, `remove`), and that server sections are never written. Enough for a model that writes the state on a call of its own, in plain text.
+
+When the provider takes structured output, ask for `conversationStateSchema(sections?)`: a JSON Schema of `{ base?, ops }` that fits only ops the page can apply (one variant per section and op, with the section's `maxChars`, `values` and evidence rule; server sections left out). It uses `anyOf`, `const` and `$defs`, so send it without strict mode:
+
+```ts
+const body = {
+  messages: [{ role: 'system', content: `${conversationStatePrompt(sections)}\n\nCurrent state:\n${JSON.stringify(state)}` }, ...turns],
+  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections) } },
+}
+```
+
+`stateUpdateSchema(sections?)` is the flatter schema the `update_conversation_state` action uses as its parameters.
 
 Pass the declared sections (the same `defineSections` object the page uses) for a **typed** view: every declared section is there (`null` or `[]` when empty), a value of the wrong kind is dropped, and so is text outside `values`.
 

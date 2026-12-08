@@ -50,6 +50,7 @@
     "@handsforbots/core": "workspace:^",
     "@handsforbots/testkit": "workspace:^",
     "@handsforbots/transport-agui": "workspace:^",
-    "@handsforbots/transport-http": "workspace:^"
+    "@handsforbots/transport-http": "workspace:^",
+    "ajv": "8.20.0"
   }
 }

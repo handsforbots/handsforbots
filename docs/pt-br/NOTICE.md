@@ -54,6 +54,7 @@ Instalados pelo app hospedeiro só quando usa o pacote ou provedor correspondent
 | [fast-check](https://fast-check.dev) (`fast-check`) | Testes de XSS por propriedades do Markdown do widget | MIT |
 | [Testing Library](https://testing-library.com) (`@testing-library/react`) | Testes de React | MIT |
 | [Zod](https://zod.dev) (`zod`) | Schemas em testes e exemplos | MIT |
+| [Ajv](https://ajv.js.org) (`ajv`) | Confere nos testes que `conversationStateSchema` é JSON Schema válido e aceita e recusa as ops certas | MIT |
 | [React DOM](https://react.dev) (`react-dom`) | Testes de React e `examples/react-agui` | MIT |
 | [AG-UI](https://github.com/ag-ui-protocol/ag-ui) (`@ag-ui/client`, `@ag-ui/encoder`) | Testes do `transport-agui` e agente simulado do `examples/react-agui` | MIT |
 | [Vercel AI SDK](https://ai-sdk.dev) (`ai`) | Testes do `transport-ai-sdk` contra o `streamText` real | Apache-2.0 |

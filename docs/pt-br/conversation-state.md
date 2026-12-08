@@ -238,13 +238,25 @@ estado.revert(3, 'o modelo se perdeu')
 `@handsforbots/conversation-state/server` roda sem navegador e sem o core:
 
 ```ts
-import { conversationStatePrompt, readConversationState, stateItems, stateUpdateSchema } from '@handsforbots/conversation-state/server'
+import { conversationStatePrompt, conversationStateSchema, readConversationState, stateItems } from '@handsforbots/conversation-state/server'
 
 const estado = readConversationState(body.context) // context do AG-UI, objeto de contexto do HTTP, sinais ou o próprio valor
 const acme = stateItems(estado, { scope: 'acme' }) // só os itens desse projeto
 const system = `${conversationStatePrompt()}\n\nEstado atual:\n${JSON.stringify(estado)}`
-// saída estruturada para um atualizador à parte: stateUpdateSchema()
 ```
+
+`conversationStatePrompt(sections?)` descreve as seções, o formato de uma op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), que ops cabem numa seção de valor (`set`, `remove`) e numa lista (`add`, `update`, `remove`), e que as seções do servidor nunca são escritas. Basta para um modelo que escreve o estado numa chamada à parte, em texto simples.
+
+Quando o provedor aceita saída estruturada, peça `conversationStateSchema(sections?)`: um JSON Schema de `{ base?, ops }` que só aceita ops que a página consegue aplicar (uma variante por seção e op, com `maxChars`, `values` e a regra de evidência da seção; seções do servidor ficam de fora). Ele usa `anyOf`, `const` e `$defs`, então mande sem o modo estrito:
+
+```ts
+const body = {
+  messages: [{ role: 'system', content: `${conversationStatePrompt(sections)}\n\nEstado atual:\n${JSON.stringify(estado)}` }, ...turnos],
+  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections) } },
+}
+```
+
+`stateUpdateSchema(sections?)` é o schema mais plano que a ação `update_conversation_state` usa como parâmetros.
 
 Passe as seções declaradas (o mesmo objeto de `defineSections` que a página usa) para uma visão **tipada**: toda seção declarada está lá (`null` ou `[]` quando vazia), um valor do tipo errado é descartado, e também o texto fora de `values`.
 

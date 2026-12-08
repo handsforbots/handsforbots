@@ -206,6 +206,9 @@ importers:
       '@handsforbots/transport-http':
         specifier: workspace:^
         version: link:../transport-http
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   packages/copilotkit:
     dependencies:

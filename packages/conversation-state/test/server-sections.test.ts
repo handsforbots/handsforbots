@@ -136,8 +136,8 @@ describe('server sections (writer: server)', () => {
     expect(schema.properties.ops.items.properties.section.enum).not.toContain('searchFocus')
     expect(schema.properties.ops.items.properties.section.enum).toContain('facts')
     const prompt = conversationStatePrompt(sections)
-    expect(prompt).toContain('Set by the server (read only, do not change):\n- searchFocus')
-    expect(prompt).not.toMatch(/- searchFocus: .*one value/)
+    expect(prompt).toContain('Set by the server (read only, never write them):\n- searchFocus')
+    expect(prompt).not.toMatch(/- searchFocus: .*value: set, remove/)
   })
 
   it('end to end over AG-UI: the server emits conversationStatePatch and reads it back typed', async () => {

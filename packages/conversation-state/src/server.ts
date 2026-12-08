@@ -23,6 +23,7 @@ import {
 
 export {
   conversationStatePrompt,
+  conversationStateSchema,
   DEFAULT_SECTIONS,
   defineSections,
   modelSections,

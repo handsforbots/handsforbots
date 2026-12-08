@@ -298,14 +298,86 @@ export function stateUpdateSchema(sections: Sections = DEFAULT_SECTIONS): Record
   }
 }
 
-/** Instructions for the model that keeps the state (system prompt or updater prompt). */
+/**
+ * JSON Schema of `{ base?, ops }` that fits only ops the state can apply, for
+ * structured output from a model that writes the state on its own call
+ * (`response_format: { type: 'json_schema', json_schema: { name, schema } }`,
+ * not strict). One variant per section and op: `set` only on value
+ * sections, `add` and `update` only on lists, `id` where it is needed,
+ * `reason` on `remove`, the section's `maxChars` and `values`, and evidence
+ * where the section requires it. Server sections are left out.
+ * `stateUpdateSchema` stays the flatter form for the action's parameters.
+ */
+export function conversationStateSchema(sections: Sections = DEFAULT_SECTIONS): Record<string, unknown> {
+  const ref = (name: string) => ({ $ref: `#/$defs/${name}` })
+  const variants: Record<string, unknown>[] = []
+  for (const name of modelSections(sections)) {
+    const spec = sections[name]!
+    const text = { type: 'string', minLength: 1, maxLength: spec.maxChars ?? 300, ...(spec.values ? { enum: [...spec.values] } : {}) }
+    const needs = spec.evidence ?? 'none'
+    const evidence = needs === 'none' ? ref('evidence') : ref(needs === 'quote' ? 'quotedEvidence' : 'messageEvidence')
+    const fields = { scope: ref('scope'), confidence: ref('confidence'), attrs: ref('attrs') }
+    const variant = (op: StateOp['op'], properties: Record<string, unknown>, required: string[]) =>
+      variants.push({
+        type: 'object',
+        properties: { op: { const: op }, section: { const: name }, ...properties },
+        required: ['op', 'section', ...required],
+        additionalProperties: false,
+      })
+    const writes = needs === 'none' ? [] : ['evidence']
+    if (spec.kind === 'value') {
+      variant('set', { text, ...fields, evidence }, ['text', ...writes])
+      variant('remove', { reason: ref('reason'), evidence: ref('evidence') }, ['reason'])
+    } else {
+      variant('add', { id: ref('newId'), text, ...fields, evidence }, ['text', ...writes])
+      variant('update', { id: ref('id'), text, ...fields, scope: { type: ['string', 'null'], maxLength: MAX_SCOPE_CHARS }, evidence: ref('evidence') }, ['id'])
+      variant('remove', { id: ref('id'), reason: ref('reason'), evidence: ref('evidence') }, ['id', 'reason'])
+    }
+  }
+  const entry = (quote: boolean) => ({
+    type: 'object',
+    properties: {
+      messageId: { type: 'string', minLength: 1 },
+      quote: { type: 'string', minLength: MIN_QUOTE_CHARS, maxLength: MAX_QUOTE_CHARS, description: 'A few words copied exactly from that message, never the whole message.' },
+    },
+    required: quote ? ['messageId', 'quote'] : ['messageId'],
+    additionalProperties: false,
+  })
+  return {
+    type: 'object',
+    properties: {
+      base: { type: 'integer', minimum: 0, description: 'The state revision this update was computed from.' },
+      ops: { type: 'array', maxItems: MAX_OPS, items: { anyOf: variants } },
+    },
+    required: ['ops'],
+    additionalProperties: false,
+    $defs: {
+      id: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,40}$' },
+      newId: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,40}$', description: 'Optional; one is made up.' },
+      reason: { type: 'string', minLength: 1, maxLength: 200 },
+      scope: { type: 'string', minLength: 1, maxLength: MAX_SCOPE_CHARS, description: 'The project, product or account it belongs to.' },
+      confidence: { type: 'string', enum: [...CONFIDENCE] },
+      attrs: {
+        type: 'object',
+        maxProperties: MAX_ATTRS,
+        propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,31}$' },
+        additionalProperties: { type: ['string', 'number', 'boolean', 'null'], maxLength: MAX_ATTR_CHARS },
+      },
+      evidence: { type: 'array', maxItems: MAX_EVIDENCE, items: entry(false) },
+      messageEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(false) },
+      quotedEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(true) },
+    },
+  }
+}
+
+/** Instructions for the model that keeps the state (system prompt or updater prompt), with the shape of an op. */
 export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): string {
   const lines = Object.entries(sections).filter(([, s]) => s.writer !== 'server').map(([name, s]) => {
     const rules = [
-      s.kind === 'value' ? 'one value' : `list, at most ${s.max ?? 20}`,
-      `up to ${s.maxChars ?? 300} characters`,
-      s.values ? `only: ${s.values.join(', ')}` : '',
-      s.evidence === 'quote' ? 'needs a message id and a verbatim quote' : s.evidence === 'message' ? 'needs a message id' : '',
+      s.kind === 'value' ? 'value: set, remove' : `list of at most ${s.max ?? 20}: add, update, remove`,
+      `text up to ${s.maxChars ?? 300} characters`,
+      s.values ? `text only: ${s.values.join(', ')}` : '',
+      s.evidence === 'quote' ? 'needs evidence with a quote' : s.evidence === 'message' ? 'needs evidence' : '',
     ].filter(Boolean)
     return `- ${name}: ${s.description} (${rules.join('; ')})`
   })
@@ -314,15 +386,21 @@ export function conversationStatePrompt(sections: Sections = DEFAULT_SECTIONS): 
     'You keep a small explicit state of this conversation, sent as "conversation.state". It is not a summary: record only what the messages support, as short atomic claims (one claim per item), each with its source, scope and confidence.',
     'Sections:',
     ...lines,
-    ...(server.length ? ['Set by the server (read only, do not change):', ...server.map(([name, s]) => `- ${name}: ${s.description}`)] : []),
+    ...(server.length ? ['Set by the server (read only, never write them):', ...server.map(([name, s]) => `- ${name}: ${s.description}`)] : []),
+    'Send only changes, never the whole state, as JSON: {"base":<the revision you read>,"ops":[...]}. Each op is one of:',
+    '{"op":"set","section":"<value section>","text":"<claim>"}',
+    '{"op":"add","section":"<list section>","text":"<claim>"}',
+    '{"op":"update","section":"<list section>","id":"<item id>","text":"<claim>"}',
+    '{"op":"remove","section":"<section>","id":"<item id, lists only>","reason":"<why>"}',
+    'set, add and update may also have "scope":"<project>", "confidence":"high"|"medium"|"low", "attrs":{"<key>":"<short value>"} and "evidence":[{"messageId":"<message id>","quote":"<a few words copied exactly>"}]. No other fields.',
     'Rules:',
-    '- Send only changes (ops), never the whole state, with "base" set to the revision you read.',
+    '- text is one short claim in your own words, never a copied message.',
     '- Do not record guesses as facts. If nobody said it, leave it out or put it in pending.',
-    '- Give scope (the project, product or account) whenever the same name could belong to more than one.',
+    '- Give scope whenever the same name could belong to more than one project, product or account.',
     '- confidence: high only for what the user or a tool result said; medium for your own inferences; low when unsure.',
-    '- Evidence points to message ids from this conversation; a quote must be copied verbatim from that message.',
+    '- Evidence points to message ids from this conversation; a quote is a verbatim excerpt of that message, never all of it.',
     '- What the user stated (origin "user") changes only with evidence from a newer user message.',
-    '- Remove with a reason. Items marked locked are set by the page; do not change them.',
+    '- Items marked locked are set by the page; do not change them.',
     '- If "rejected" lists problems with your last update, fix them or drop the change.',
   ].join('\n')
 }
