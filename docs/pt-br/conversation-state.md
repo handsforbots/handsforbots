@@ -112,7 +112,7 @@ O backend nunca manda um estado inteiro novo, só **operações**:
 }
 ```
 
-`set` vale para seções de valor, `add`/`update` para listas, e `remove` para as duas (`id` nas listas), sempre com `reason`. No `update`, os `attrs` são juntados (`null` remove um) e `scope: null` tira o escopo. `base` é a revisão que o backend leu.
+`set` vale para seções de valor, `add`/`update` para listas, e `remove` para as duas (`id` nas listas), sempre com `reason`. No `update`, os `attrs` são juntados (`null` remove um) e `scope: ''` tira o escopo. Um campo `null` conta como ausente (a saída estruturada estrita manda todos os campos). `base` é a revisão que o backend leu.
 
 De onde vêm as atualizações (`updates`):
 
@@ -247,16 +247,16 @@ const system = `${conversationStatePrompt()}\n\nEstado atual:\n${JSON.stringify(
 
 `conversationStatePrompt(sections?)` descreve as seções, o formato de uma op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), que ops cabem numa seção de valor (`set`, `remove`) e numa lista (`add`, `update`, `remove`), e que as seções do servidor nunca são escritas. Basta para um modelo que escreve o estado numa chamada à parte, em texto simples. Quando o provedor já recebe o formato como schema (saída estruturada abaixo, ou os parâmetros da ação), `conversationStatePrompt(sections, { opShape: false })` tira do texto o JSON de uma op e mantém as regras derivadas das seções. Estilo, como "responda só com o objeto", fica no seu próprio prompt.
 
-Quando o provedor aceita saída estruturada, peça `conversationStateSchema(sections?)`: um JSON Schema de `{ base?, ops }` que só aceita ops que a página consegue aplicar (uma variante por seção e op, com `maxChars`, `values` e a regra de evidência da seção; seções do servidor ficam de fora). Ele fica nas palavras-chave que os motores de gramática comuns (vLLM/xgrammar, outlines, llguidance) implementam: `type`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `const`, `enum`, `$defs`/`$ref` sem recursão, `pattern`, limites de tamanho, `minimum`; nunca `propertyNames`, `patternProperties`, `if`/`then`/`else`, `contains` ou `uniqueItems`. O que não dá para dizer assim (formato e número das chaves de `attrs`) a página continua conferindo. Campos opcionais e `attrs` livres não cabem no subconjunto estrito da OpenAI, então mande sem o modo estrito:
+Quando o provedor aceita saída estruturada, peça `conversationStateSchema(sections?)`: um JSON Schema de `{ base, ops }` que só aceita ops que a página consegue aplicar (uma variante por seção e op, com `maxChars`, `values` e a regra de evidência da seção; seções do servidor ficam de fora). Ele serve às duas famílias de saída estruturada: o subconjunto estrito da OpenAI (a raiz é um objeto com `properties`; todo objeto com `additionalProperties: false` e todas as chaves em `required`, as não usadas mandadas como `null`, que a página lê como ausentes) e os motores de gramática (vLLM/xgrammar, outlines, llguidance), só com `type`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `const`, `enum`, `$defs`/`$ref` sem recursão, `pattern` e limites de tamanho. Por isso ficam de fora `attrs` e a troca de escopo no `update`; a API da página e a ação ainda aceitam. OpenAI e Azure aplicam as regras estritas mesmo sem `strict: true`:
 
 ```ts
 const body = {
   messages: [{ role: 'system', content: `${conversationStatePrompt(sections, { opShape: false })}\n\nEstado atual:\n${JSON.stringify(estado)}` }, ...turnos],
-  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections) } },
+  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections), strict: true } },
 }
 ```
 
-`stateUpdateSchema(sections?)` é o schema mais plano que a ação `update_conversation_state` usa como parâmetros.
+`stateUpdateSchema(sections?)` é o schema mais plano e tolerante que a ação `update_conversation_state` usa como parâmetros (campos opcionais podem faltar). Não mande como `response_format`: OpenAI e Azure recusam.
 
 Passe as seções declaradas (o mesmo objeto de `defineSections` que a página usa) para uma visão **tipada**: toda seção declarada está lá (`null` ou `[]` quando vazia), um valor do tipo errado é descartado, e também o texto fora de `values`.
 

@@ -157,7 +157,8 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
   ops.forEach((raw, index) => {
     if (index >= MAX_OPS) return reject(index, 'invalid', undefined, `at most ${MAX_OPS} ops per update`)
     if (!isRecord(raw)) return reject(index, 'invalid')
-    const op = raw
+    // A null field is an absent one: strict structured output sends every field, null when unused.
+    const op = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null))
     const section = typeof op.section === 'string' ? op.section : undefined
     const spec = section && Object.hasOwn(context.sections, section) ? context.sections[section] : undefined
     if (!section || !spec) return reject(index, 'unknown-section', op)
@@ -191,7 +192,7 @@ export function applyUpdate(current: StoredState, update: unknown, context: Appl
     // Scope and confidence
     let scope: string | null | undefined
     if (op.scope !== undefined && kind !== 'remove') {
-      if (op.scope === null && kind === 'update') scope = null
+      if (op.scope === '' && kind === 'update') scope = null
       else {
         const checked = checkText(op.scope, { kind: 'value', description: '', maxChars: MAX_SCOPE_CHARS }, section, context)
         if (typeof checked !== 'string') return reject(index, checked.reason, op, `scope: ${checked.detail ?? checked.reason}`)
@@ -503,7 +504,7 @@ function checkEvidence(raw: unknown, messages: readonly Message[]): Evidence[] |
     const message = messages.find((m) => m.id === entry.messageId)
     if (!message) return { reason: 'evidence-not-found', detail: `no message ${entry.messageId.slice(0, 60)} in this conversation` }
     const evidence: Evidence = { messageId: message.id, role: message.role, at: message.createdAt }
-    if (entry.quote !== undefined) {
+    if (entry.quote !== undefined && entry.quote !== null) {
       if (typeof entry.quote !== 'string') return { reason: 'invalid', detail: 'quote must be a string' }
       const quote = cleanText(entry.quote)
       if (quote.length < MIN_QUOTE_CHARS || quote.length > MAX_QUOTE_CHARS)

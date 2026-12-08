@@ -139,8 +139,8 @@ export type StateOp =
   | ({ op: 'set'; section: string; text: string; locked?: boolean } & ItemFields)
   /** Adds to a `list` section. `id` is optional (one is made up). */
   | ({ op: 'add'; section: string; text: string; id?: string; locked?: boolean } & ItemFields)
-  /** Changes a list item: new text, attrs merged (`null` removes one), scope (`null` removes it), confidence, new evidence. */
-  | ({ op: 'update'; section: string; id: string; text?: string; attrs?: Record<string, AttrValue | null>; scope?: string | null } & Omit<ItemFields, 'attrs' | 'scope'>)
+  /** Changes a list item: new text, attrs merged (`null` removes one), scope (`''` removes it), confidence, new evidence. */
+  | ({ op: 'update'; section: string; id: string; text?: string; attrs?: Record<string, AttrValue | null> } & Omit<ItemFields, 'attrs'>)
   /** Removes a list item (`id`) or clears a value section. Always with a reason. */
   | { op: 'remove'; section: string; id?: string; reason: string; evidence?: EvidenceInput[] }
 
@@ -152,6 +152,12 @@ export type EvidenceInput = { messageId: string; quote?: string }
  * rejected as `stale`.
  */
 export type StateUpdate = { base?: number; ops: StateOp[] }
+
+/*
+ * A field set to null in an op (or a quote set to null) counts as absent:
+ * strict structured output sends every field and fills the unused ones with
+ * null. Inside `attrs` of an update, null still removes that attribute.
+ */
 
 export type RejectReason =
   | 'invalid'
@@ -299,75 +305,62 @@ export function stateUpdateSchema(sections: Sections = DEFAULT_SECTIONS): Record
 }
 
 /**
- * JSON Schema of `{ base?, ops }` that fits only ops the state can apply, for
+ * JSON Schema of `{ base, ops }` that fits only ops the state can apply, for
  * structured output from a model that writes the state on its own call
- * (`response_format: { type: 'json_schema', json_schema: { name, schema } }`,
- * not strict). One variant per section and op: `set` only on value
- * sections, `add` and `update` only on lists, `id` where it is needed,
- * `reason` on `remove`, the section's `maxChars` and `values`, and evidence
- * where the section requires it. Server sections are left out.
- * `stateUpdateSchema` stays the flatter form for the action's parameters.
+ * (`response_format: { type: 'json_schema', json_schema: { name, schema, strict: true } }`).
+ * One variant per section and op: `set` only on value sections, `add` and
+ * `update` only on lists, `id` where it is needed, `reason` on `remove`, the
+ * section's `maxChars` and `values`, and evidence where the section requires
+ * it. Server sections are left out.
  *
- * Portable across grammar engines (vLLM/xgrammar, outlines, llguidance):
- * only `type`, `properties`, `required`, `additionalProperties`, `items`,
- * `anyOf`, `const`, `enum`, `$defs`/`$ref` (no recursion), `pattern`,
- * string and array length bounds, `minimum` and `description`. What it can't
- * say portably (attr key format and count) `applyUpdate` still checks.
+ * Portable: it follows OpenAI's strict subset (the root an object with
+ * `properties`; every object with `additionalProperties: false` and every
+ * key in `required`, unused ones sent as null, which the state reads as
+ * absent) and uses only keywords grammar engines (vLLM/xgrammar, outlines,
+ * llguidance) implement. So `attrs` and changing an item's scope on
+ * `update` are left out; the page's API and `stateUpdateSchema` still take
+ * them. `stateUpdateSchema` stays the flatter, lenient form for the action's
+ * parameters, not for `response_format`.
  */
 export function conversationStateSchema(sections: Sections = DEFAULT_SECTIONS): Record<string, unknown> {
   const ref = (name: string) => ({ $ref: `#/$defs/${name}` })
+  const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+  const object = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
   const variants: Record<string, unknown>[] = []
   for (const name of modelSections(sections)) {
     const spec = sections[name]!
     const text = { type: 'string', minLength: 1, maxLength: spec.maxChars ?? 300, ...(spec.values ? { enum: [...spec.values] } : {}) }
     const needs = spec.evidence ?? 'none'
-    const evidence = needs === 'none' ? ref('evidence') : ref(needs === 'quote' ? 'quotedEvidence' : 'messageEvidence')
-    const fields = { scope: ref('scope'), confidence: ref('confidence'), attrs: ref('attrs') }
-    const variant = (op: StateOp['op'], properties: Record<string, unknown>, required: string[]) =>
-      variants.push({
-        type: 'object',
-        properties: { op: { const: op }, section: { const: name }, ...properties },
-        required: ['op', 'section', ...required],
-        additionalProperties: false,
-      })
-    const writes = needs === 'none' ? [] : ['evidence']
+    const evidence = needs === 'none' ? nullable(ref('evidence')) : ref(needs === 'quote' ? 'quotedEvidence' : 'messageEvidence')
+    const head = (op: StateOp['op']) => ({ op: { type: 'string', const: op }, section: { type: 'string', const: name } })
+    const fields = { scope: nullable(ref('scope')), confidence: nullable(ref('confidence')) }
+    const remove = { reason: ref('reason'), evidence: nullable(ref('evidence')) }
     if (spec.kind === 'value') {
-      variant('set', { text, ...fields, evidence }, ['text', ...writes])
-      variant('remove', { reason: ref('reason'), evidence: ref('evidence') }, ['reason'])
+      variants.push(object({ ...head('set'), text, ...fields, evidence }))
+      variants.push(object({ ...head('remove'), ...remove }))
     } else {
-      variant('add', { id: ref('newId'), text, ...fields, evidence }, ['text', ...writes])
-      variant('update', { id: ref('id'), text, ...fields, scope: { type: ['string', 'null'], maxLength: MAX_SCOPE_CHARS }, evidence: ref('evidence') }, ['id'])
-      variant('remove', { id: ref('id'), reason: ref('reason'), evidence: ref('evidence') }, ['id', 'reason'])
+      variants.push(object({ ...head('add'), id: nullable(ref('newId')), text, ...fields, evidence }))
+      variants.push(object({ ...head('update'), id: ref('id'), text: nullable(text), confidence: fields.confidence, evidence: nullable(ref('evidence')) }))
+      variants.push(object({ ...head('remove'), id: ref('id'), ...remove }))
     }
   }
-  const entry = (quote: boolean) => ({
-    type: 'object',
-    properties: {
-      messageId: { type: 'string', minLength: 1 },
-      quote: { type: 'string', minLength: MIN_QUOTE_CHARS, maxLength: MAX_QUOTE_CHARS, description: 'A few words copied exactly from that message, never the whole message.' },
-    },
-    required: quote ? ['messageId', 'quote'] : ['messageId'],
-    additionalProperties: false,
-  })
+  const messageId = { type: 'string', minLength: 1 }
+  const quote = { type: 'string', minLength: MIN_QUOTE_CHARS, maxLength: MAX_QUOTE_CHARS, description: 'A few words copied exactly from that message, never the whole message.' }
+  const list = (entry: Record<string, unknown>, min: number) => ({ type: 'array', ...(min ? { minItems: min } : {}), maxItems: MAX_EVIDENCE, items: entry })
   return {
-    type: 'object',
-    properties: {
-      base: { type: 'integer', minimum: 0, description: 'The state revision this update was computed from.' },
+    ...object({
+      base: { type: ['integer', 'null'], description: 'The state revision this update was computed from.' },
       ops: { type: 'array', maxItems: MAX_OPS, items: { anyOf: variants } },
-    },
-    required: ['ops'],
-    additionalProperties: false,
+    }),
     $defs: {
       id: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,40}$' },
-      newId: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,40}$', description: 'Optional; one is made up.' },
+      newId: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,40}$', description: 'null makes one up.' },
       reason: { type: 'string', minLength: 1, maxLength: 200 },
       scope: { type: 'string', minLength: 1, maxLength: MAX_SCOPE_CHARS, description: 'The project, product or account it belongs to.' },
       confidence: { type: 'string', enum: [...CONFIDENCE] },
-      // Key format and count are left to applyUpdate: propertyNames and maxProperties break grammar engines.
-      attrs: { type: 'object', description: `Up to ${MAX_ATTRS} short attributes, such as version or date.`, additionalProperties: { type: ['string', 'number', 'boolean', 'null'] } },
-      evidence: { type: 'array', maxItems: MAX_EVIDENCE, items: entry(false) },
-      messageEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(false) },
-      quotedEvidence: { type: 'array', minItems: 1, maxItems: MAX_EVIDENCE, items: entry(true) },
+      evidence: list(object({ messageId, quote: nullable(quote) }), 0),
+      messageEvidence: list(object({ messageId, quote: nullable(quote) }), 1),
+      quotedEvidence: list(object({ messageId, quote }), 1),
     },
   }
 }

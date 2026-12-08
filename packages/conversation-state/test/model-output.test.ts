@@ -45,62 +45,75 @@ describe('conversationStatePrompt', () => {
 })
 
 describe('conversationStateSchema', () => {
-  it('accepts ops of the right shape, and the state applies them', () => {
+  it('accepts ops of the right shape, nulls for unused fields, and the state applies them', () => {
     expect(valid({ base: 3, ops: [] })).toBe(true)
-    // No base: ops of one update that touch the same item would be stale against it.
+    // base null: ops of one update that touch the same item would be stale against a revision.
     const update = {
+      base: null,
       ops: [
-        { op: 'set', section: 'topic', text: 'Acme infrastructure', confidence: 'high', evidence: [{ messageId: 'm1' }] },
-        { op: 'set', section: 'depth', text: 'overview' },
-        { op: 'add', section: 'facts', text: 'Acme uses Terraform 1.9', scope: 'acme', attrs: { version: '1.9' }, evidence: [{ messageId: 'm1', quote: 'we use Terraform 1.9' }] },
-        { op: 'add', section: 'decisions', id: 'deploy', text: 'Deploy on Fridays', evidence: [{ messageId: 'm1' }] },
-        { op: 'add', section: 'pending', id: 'p-ci', text: 'Check the CI' },
-        { op: 'update', section: 'pending', id: 'p-ci', text: 'Check the CI of Acme', scope: null, attrs: { day: null } },
-        { op: 'remove', section: 'pending', id: 'p-ci', reason: 'done' },
-        { op: 'remove', section: 'topic', reason: 'test' },
+        { op: 'set', section: 'topic', text: 'Acme infrastructure', scope: null, confidence: 'high', evidence: [{ messageId: 'm1', quote: null }] },
+        { op: 'set', section: 'depth', text: 'overview', scope: null, confidence: null, evidence: null },
+        { op: 'add', section: 'facts', id: null, text: 'Acme uses Terraform 1.9', scope: 'acme', confidence: null, evidence: [{ messageId: 'm1', quote: 'we use Terraform 1.9' }] },
+        { op: 'add', section: 'decisions', id: 'deploy', text: 'Deploy on Fridays', scope: null, confidence: null, evidence: [{ messageId: 'm1', quote: null }] },
+        { op: 'add', section: 'pending', id: 'p-ci', text: 'Check the CI', scope: 'acme', confidence: null, evidence: null },
+        { op: 'update', section: 'pending', id: 'p-ci', text: 'Check the CI of Acme', confidence: null, evidence: null },
+        { op: 'remove', section: 'pending', id: 'p-ci', reason: 'done', evidence: null },
+        { op: 'remove', section: 'topic', reason: 'test', evidence: null },
       ],
     }
     expect(valid(update), JSON.stringify(validate.errors)).toBe(true)
-    const { result } = applyUpdate(emptyState(), update, { sections, by: 'backend', maxChars: 4000, maxRemovals: 3, journal: 50, now: 1, messages })
+    const { next, result } = applyUpdate(emptyState(), update, { sections, by: 'backend', maxChars: 4000, maxRemovals: 3, journal: 50, now: 1, messages })
     expect(result.rejected).toEqual([])
+    expect(result.applied.find((c) => c.id === 'p-ci' && c.before && c.after)?.after).toMatchObject({ text: 'Check the CI of Acme', scope: 'acme', confidence: 'low' }) // null kept the scope
+    expect(next.items.facts![0]).toMatchObject({ id: 'f1', scope: 'acme' })
   })
 
   it('rejects what a small model invents', () => {
+    const ok = { scope: null, confidence: null, evidence: null }
     const wrong = [
       { type: 'set', target: 'topic', value: 'Acme' }, // its own field names
-      { op: 'set', section: 'conversation.state', text: '{}' }, // not a section
-      { op: 'set', section: 'facts', text: 'Acme uses Terraform' }, // set on a list
-      { op: 'add', section: 'goal', text: 'Migrate' }, // add on a value
-      { op: 'set', section: 'searchFocus', text: 'Terraform' }, // server-owned
-      { op: 'set', section: 'depth', text: 'very deep' }, // outside values
-      { op: 'set', section: 'topic', text: 'x'.repeat(161) }, // longer than maxChars
-      { op: 'add', section: 'facts', text: 'Acme uses Terraform', evidence: [{ messageId: 'm1' }] }, // quote required
-      { op: 'add', section: 'decisions', text: 'Deploy on Fridays' }, // evidence required
-      { op: 'update', section: 'pending', text: 'x' }, // no id
-      { op: 'remove', section: 'pending', id: 'p1' }, // no reason
-      { op: 'add', section: 'pending', text: 'x', value: 'x' }, // unknown field
+      { op: 'set', section: 'conversation.state', text: '{}', ...ok }, // not a section
+      { op: 'set', section: 'facts', text: 'Acme uses Terraform', ...ok }, // set on a list
+      { op: 'add', section: 'goal', id: null, text: 'Migrate', ...ok }, // add on a value
+      { op: 'set', section: 'searchFocus', text: 'Terraform', ...ok }, // server-owned
+      { op: 'set', section: 'depth', text: 'very deep', ...ok }, // outside values
+      { op: 'set', section: 'topic', text: 'x'.repeat(161), ...ok }, // longer than maxChars
+      { op: 'add', section: 'facts', id: null, text: 'Acme uses Terraform', ...ok, evidence: [{ messageId: 'm1', quote: null }] }, // quote required
+      { op: 'add', section: 'decisions', id: null, text: 'Deploy on Fridays', ...ok }, // evidence required
+      { op: 'update', section: 'pending', text: 'x', confidence: null, evidence: null }, // no id
+      { op: 'remove', section: 'pending', id: 'p1', evidence: null }, // no reason
+      { op: 'add', section: 'pending', id: null, text: 'x', ...ok, value: 'x' }, // unknown field
+      { op: 'set', section: 'topic', text: 'Acme' }, // strict output: unused fields come as null, not missing
     ]
-    for (const op of wrong) expect(valid({ ops: [op] }), JSON.stringify(op)).toBe(false)
+    for (const op of wrong) expect(valid({ base: null, ops: [op] }), JSON.stringify(op)).toBe(false)
     expect(valid({ conversation: { state: {} } })).toBe(false)
   })
 
-  it('uses only keywords that common grammar engines implement', () => {
-    const allowed = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'const', 'enum', '$defs', '$ref', 'description', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'minimum'])
+  it('follows the strict subset and uses only keywords that grammar engines implement', () => {
+    const schema = conversationStateSchema(sections)
+    const allowed = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'const', 'enum', '$defs', '$ref', 'description', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems'])
     const used = new Set<string>()
+    const objects: Array<Record<string, unknown>> = []
     const walk = (node: unknown): void => {
       if (Array.isArray(node)) return node.forEach(walk)
       if (!node || typeof node !== 'object') return
+      if ((node as Record<string, unknown>).type === 'object') objects.push(node as Record<string, unknown>)
       for (const [key, value] of Object.entries(node)) {
         used.add(key)
         if (key === 'properties' || key === '$defs') Object.values(value as object).forEach(walk) // names, not keywords
         else if (key !== 'const' && key !== 'enum') walk(value)
       }
     }
-    walk(conversationStateSchema(sections))
+    walk(schema)
     expect([...used].filter((key) => !allowed.has(key))).toEqual([])
-    const refs = JSON.stringify(conversationStateSchema(sections)).match(/"\$ref":"[^"]+"/g) ?? []
-    const defs = conversationStateSchema(sections).$defs as Record<string, unknown>
-    for (const ref of refs) expect(JSON.stringify(defs[ref.slice(16, -1)])).not.toContain('$ref') // no recursion
+    expect(schema.type).toBe('object') // the root: an object with properties, never a bare anyOf
+    expect(Object.keys(schema.properties as object)).toEqual(['base', 'ops'])
+    for (const object of objects) {
+      expect(object.additionalProperties).toBe(false)
+      expect(object.required).toEqual(Object.keys(object.properties as object))
+    }
+    const defs = schema.$defs as Record<string, unknown>
+    for (const ref of JSON.stringify(schema).match(/"\$ref":"[^"]+"/g) ?? []) expect(JSON.stringify(defs[ref.slice(16, -1)])).not.toContain('$ref') // no recursion
   })
 
   it('leaves server sections out and works with no evidence rules', () => {

@@ -112,7 +112,7 @@ The backend never sends a whole new state, only **operations**:
 }
 ```
 
-`set` is for value sections, `add`/`update` for lists, and `remove` works on both (`id` for lists) and always needs a `reason`. In `update`, `attrs` are merged (`null` removes one) and `scope: null` removes the scope. `base` is the revision the backend read.
+`set` is for value sections, `add`/`update` for lists, and `remove` works on both (`id` for lists) and always needs a `reason`. In `update`, `attrs` are merged (`null` removes one) and `scope: ''` removes the scope. A field set to `null` counts as absent (strict structured output sends every field). `base` is the revision the backend read.
 
 Where updates come from (`updates`):
 
@@ -247,16 +247,16 @@ const system = `${conversationStatePrompt()}\n\nCurrent state:\n${JSON.stringify
 
 `conversationStatePrompt(sections?)` describes the sections, the shape of an op (`op`, `section`, `id`, `text`, `reason`, `scope`, `confidence`, `attrs`, `evidence: [{ messageId, quote }]`), which ops fit a value section (`set`, `remove`) and a list (`add`, `update`, `remove`), and that server sections are never written. Enough for a model that writes the state on a call of its own, in plain text. When the provider already gets the shape as a schema (structured output below, or the action's parameters), `conversationStatePrompt(sections, { opShape: false })` leaves the JSON of an op out of the text and keeps the rules derived from the sections. Style, such as "answer with the object only", is up to your own prompt.
 
-When the provider takes structured output, ask for `conversationStateSchema(sections?)`: a JSON Schema of `{ base?, ops }` that fits only ops the page can apply (one variant per section and op, with the section's `maxChars`, `values` and evidence rule; server sections left out). It keeps to keywords that common grammar engines (vLLM/xgrammar, outlines, llguidance) implement: `type`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `const`, `enum`, non-recursive `$defs`/`$ref`, `pattern`, length bounds, `minimum`; never `propertyNames`, `patternProperties`, `if`/`then`/`else`, `contains` or `uniqueItems`. What it can't say that way (the format and number of `attrs` keys) the page still checks. Optional fields and free-form `attrs` don't fit OpenAI's strict subset, so send it without strict mode:
+When the provider takes structured output, ask for `conversationStateSchema(sections?)`: a JSON Schema of `{ base, ops }` that fits only ops the page can apply (one variant per section and op, with the section's `maxChars`, `values` and evidence rule; server sections left out). It fits both families of structured output: OpenAI's strict subset (the root an object with `properties`; every object with `additionalProperties: false` and every key in `required`, unused ones sent as `null`, which the page reads as absent) and grammar engines (vLLM/xgrammar, outlines, llguidance), with only `type`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `const`, `enum`, non-recursive `$defs`/`$ref`, `pattern` and length bounds. That leaves out `attrs` and changing an item's scope on `update`; the page's API and the action still take them. OpenAI and Azure apply the strict rules even without `strict: true`:
 
 ```ts
 const body = {
   messages: [{ role: 'system', content: `${conversationStatePrompt(sections, { opShape: false })}\n\nCurrent state:\n${JSON.stringify(state)}` }, ...turns],
-  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections) } },
+  response_format: { type: 'json_schema', json_schema: { name: 'state_update', schema: conversationStateSchema(sections), strict: true } },
 }
 ```
 
-`stateUpdateSchema(sections?)` is the flatter schema the `update_conversation_state` action uses as its parameters.
+`stateUpdateSchema(sections?)` is the flatter, lenient schema the `update_conversation_state` action uses as its parameters (optional fields may be left out). Don't send it as `response_format`: OpenAI and Azure refuse it.
 
 Pass the declared sections (the same `defineSections` object the page uses) for a **typed** view: every declared section is there (`null` or `[]` when empty), a value of the wrong kind is dropped, and so is text outside `values`.
 

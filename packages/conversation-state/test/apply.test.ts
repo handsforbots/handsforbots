@@ -219,3 +219,17 @@ describe('applyUpdate', () => {
     }
   })
 })
+
+describe('null fields', () => {
+  it('reads a null field as absent, and clears scope on update only with an empty string', () => {
+    const { next } = backend(emptyState(), { ops: [{ op: 'add', section: 'pending', id: 'p1', text: 'Ask about CI', scope: 'acme', confidence: null, evidence: null, attrs: null }] })
+    expect(next.items.pending![0]).toMatchObject({ id: 'p1', scope: 'acme' })
+    const kept = backend(next, { ops: [{ op: 'update', section: 'pending', id: 'p1', text: null, scope: null, confidence: 'low', evidence: [{ messageId: 'u1', quote: null }] }] })
+    expect(kept.result.rejected).toEqual([])
+    expect(kept.next.items.pending![0]).toMatchObject({ text: 'Ask about CI', scope: 'acme', origin: 'user' })
+    const cleared = backend(kept.next, { ops: [{ op: 'update', section: 'pending', id: 'p1', scope: '', evidence: [{ messageId: 'u2' }] }] })
+    expect(cleared.result.rejected).toEqual([])
+    expect(cleared.next.items.pending![0]!.scope).toBeUndefined()
+    expect(backend(emptyState(), { base: null, ops: [{ op: 'remove', section: 'topic', id: null, reason: null }] }).result.rejected[0]!.reason).toBe('unknown-item')
+  })
+})
