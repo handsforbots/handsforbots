@@ -1,6 +1,6 @@
 {
   "name": "@handsforbots/menu",
-  "version": "2.0.0-alpha.10",
+  "version": "2.0.0-alpha.11",
   "description": "Plugin. Direct commands (no LLM) for Hands for Bots: slash, patterns, fuzzy phrases, keyword-led values (slots) and per-screen command sets.",
   "keywords": [
     "handsforbots",

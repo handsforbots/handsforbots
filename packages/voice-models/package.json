@@ -1,6 +1,6 @@
 {
   "name": "@handsforbots/voice-models",
-  "version": "2.0.0-alpha.10",
+  "version": "2.0.0-alpha.11",
   "description": "Add-on. Neural speech models in the browser for @handsforbots/voice: Piper, Kokoro, transformers.js, Whisper STT, Silero VAD and word alignment, downloaded with progress and cached.",
   "keywords": [
     "handsforbots",
