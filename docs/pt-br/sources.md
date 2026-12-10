@@ -137,7 +137,7 @@ for (const artigo of sourceGroups(sourceView(mensagem))) {
 
 ## Segurança
 
-As URLs vêm do backend e vão parar na página. Desenhe-as só através de `safeSourceUrl(url, { hosts? })`: ela aceita URLs `http:`/`https:` absolutas sem credenciais e âncoras da própria página (`#secao`). Caminhos relativos (`/a`, `./a`, `//host/a`), `javascript:`, `data:` e qualquer outra coisa dão `undefined`. Desenhe `title`, `trail` e `excerpt` como texto, nunca como HTML. O widget faz as duas coisas.
+As URLs vêm do backend e vão parar na página. Desenhe-as só através de `safeSourceUrl(url, { hosts? })`: ela aceita URLs `http:`/`https:` absolutas sem credenciais e âncoras da própria página (`#secao`). Caminhos relativos (`/a`, `./a`, `//host/a`), `javascript:`, `data:` e qualquer outra coisa dão `undefined`, assim como um runtime cujo `URL` não lê as partes (React Native sem polyfill). Desenhe `title`, `trail` e `excerpt` como texto, nunca como HTML. O widget faz as duas coisas.
 
 ## Testes
 

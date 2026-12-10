@@ -80,7 +80,8 @@ export {
   type PluginStates,
 } from './plugin-state.js'
 export { EventBus, type Listener } from './events.js'
-export { createId } from './id.js'
+export { createId, setIdSource } from './id.js'
+export { cloneJson } from './clone.js'
 export { JsonSchemaValidationError, validateJsonSchema } from './json-schema.js'
 export { parseSessionSnapshot, type ParseSessionSnapshotOptions } from './session-snapshot.js'
 export { applyPatch } from './patch.js'

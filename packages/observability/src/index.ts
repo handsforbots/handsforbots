@@ -115,7 +115,7 @@ function attach(
         openTurns.set(status.turnId, status.route)
         record(`route.${status.route}.start`, labels)
       }
-      if (status.phase === 'done' || status.phase === 'error' || status.phase === 'aborted') {
+      if (status.phase === 'done' || status.phase === 'error' || status.phase === 'aborted' || status.phase === 'unmatched') {
         const route = openTurns.get(status.turnId)
         if (route) record(`route.${route}.end`, labels)
         openTurns.delete(status.turnId)
@@ -251,7 +251,7 @@ function trackExperiments(
     on('experiment.exposed', (exposure) => expose(exposure, false)),
     on('turn.status', (status) => {
       if (seen.has(status.turnId)) {
-        if (status.phase === 'done' || status.phase === 'error' || status.phase === 'aborted') seen.delete(status.turnId)
+        if (status.phase === 'done' || status.phase === 'error' || status.phase === 'aborted' || status.phase === 'unmatched') seen.delete(status.turnId)
         return
       }
       seen.add(status.turnId)

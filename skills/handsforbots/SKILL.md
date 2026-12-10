@@ -44,7 +44,7 @@ const h4b = createH4B({
 await h4b.start() // mounts plugins in dependency order, then restores storage
 ```
 
-Exactly one plugin may provide each service (`transport`, `storage`, `confirm`, …); providing it twice throws. A turn without a `transport` fails with "No transport configured" (direct commands still work).
+Exactly one plugin may provide each service (`transport`, `storage`, `confirm`, …); providing it twice throws. A turn without a `transport` fails with "No transport configured" (direct commands still work); with `createH4B({ unmatched: 'drop' })` such input ends silently in phase `unmatched` instead, for command-only apps. Outside the browser (React Native, Node): `docs/en-us/outside-the-browser.md` (ids need `crypto.getRandomValues` or `setIdSource()`, transports need a streaming `fetch`; UI, `voice` capture, `storage-local`, `storage-backend` and `tab-sync` are browser-only).
 
 ## Designing actions (the core of an integration)
 

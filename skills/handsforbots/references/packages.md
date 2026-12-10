@@ -21,7 +21,7 @@ The docs give ideas per package. They are illustrations, not the supported cases
 
 | Package | Import | Needs | Comes with | Capability |
 |---|---|---|---|---|
-| `core` | `createH4B`, `definePlugin`, `withConsent`, `pickVariant`, `readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, `selectByDevice`, source helpers | — | `memory` | Kernel: conversation, actions, queue, router, interceptors, consent, sources, device capabilities |
+| `core` | `createH4B`, `definePlugin`, `withConsent`, `pickVariant`, `readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, `selectByDevice`, source helpers, `setIdSource`, `cloneJson` | — | `memory` | Kernel: conversation, actions, queue, router, interceptors, consent, sources, device capabilities |
 | `transport-agui` | `agui({ url \| agent, headers?, forwardedProps?, maxEventBytes?, idempotencyHeader?, retry? })`; backend: `readAguiSignals`, `readAguiRequestKeys` from `/server` | `core` | `@ag-ui/core` | AG-UI agents (HTTP + SSE or an agent object) |
 | `transport-http` | `http(...)`, `universalLLM(...)`, `openAICompatible(...)` | `core` | — | Your HTTP API, the v1 UniversalLLM format, `/chat/completions` |
 | `transport-ai-sdk` | `aiSdk({ url, headers?, body?, fetch?, maxEventBytes?, maxResponseBytes? })` | `core` | — | A Vercel AI SDK UI message stream route |

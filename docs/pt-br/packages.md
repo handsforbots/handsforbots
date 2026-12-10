@@ -55,7 +55,7 @@ npm install @handsforbots/core@alpha @handsforbots/transport-http@alpha @handsfo
 
 ### `@handsforbots/core`
 
-O runtime headless. Entradas viram sinais, sinais viram turnos, o backend responde com estímulos (mensagens, chamadas de ação, efeitos na interface, estado compartilhado). Sua interface declara as **ações** uma vez e elas ficam disponíveis para o assistente (tool calls), para a pessoa (comandos diretos) e para agentes do navegador, com as mesmas regras de validação, confirmação e origem. Também tem interceptadores, consentimento, fontes e citações, atributos da conversa para experimentos e utilitários de capacidade do dispositivo (`readDeviceCapabilities`, `selectByDevice`, `classifyDeviceTier`, `matchesDevice`).
+O runtime headless. Entradas viram sinais, sinais viram turnos, o backend responde com estímulos (mensagens, chamadas de ação, efeitos na interface, estado compartilhado). Sua interface declara as **ações** uma vez e elas ficam disponíveis para o assistente (tool calls), para a pessoa (comandos diretos) e para agentes do navegador, com as mesmas regras de validação, confirmação e origem. Também tem interceptadores, consentimento, fontes e citações, atributos da conversa para experimentos e utilitários de capacidade do dispositivo (`readDeviceCapabilities`, `selectByDevice`, `classifyDeviceTier`, `matchesDevice`). Roda também fora do navegador (React Native, Node): veja [Fora do navegador](./outside-the-browser.md).
 
 - **Precisa de:** nada. O `@handsforbots/memory` vem junto e é montado por padrão. O `@handsforbots/core/schema` tem só o validador de JSON Schema, para validar argumentos de tool calls no seu backend.
 - **Instalação:**

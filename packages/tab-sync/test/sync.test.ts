@@ -117,6 +117,17 @@ describe('tab-sync', () => {
     expect(b.messages).toEqual([])
   })
 
+  it("'notify' shares unmatched turns (unmatched: 'drop')", async () => {
+    const createChannel = bus()
+    const a = await createH4B({ unmatched: 'drop', plugins: [tabSync({ createChannel, mode: 'notify' })] }).start()
+    const b = await createH4B({ plugins: [tabSync({ createChannel, mode: 'notify' })] }).start()
+    const seen: any[] = []
+    b.on('tabs.activity', (activity) => seen.push(activity))
+    await a.ask('nada casa')
+    await eventually(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toMatchObject({ kind: 'turn', phase: 'unmatched' })
+  })
+
   it("'notify' keeps conversations apart but tells the others what happened", async () => {
     const createChannel = bus()
     const a = await createH4B({ plugins: [tabSync({ createChannel, mode: 'notify' })] }).start()

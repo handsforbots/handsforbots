@@ -29,7 +29,11 @@ export interface Services {
   confirm: Confirmer
 }
 
-export type TurnPhase = 'received' | 'acting' | 'done' | 'error' | 'aborted'
+/**
+ * `unmatched`: no capture or command took the input and `H4BOptions.unmatched`
+ * is `'drop'`; the turn ended without a route, history or error.
+ */
+export type TurnPhase = 'received' | 'acting' | 'done' | 'error' | 'aborted' | 'unmatched'
 
 export type TurnStatus = {
   turnId: string

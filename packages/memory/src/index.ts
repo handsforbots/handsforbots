@@ -172,7 +172,7 @@ const definition: PluginDefinition<MemoryOptions | undefined> = {
       -100,
     )
     ctx.on('turn.status', ({ phase }) => {
-      if (phase !== 'done' && phase !== 'error' && phase !== 'aborted') return
+      if (phase !== 'done' && phase !== 'error' && phase !== 'aborted' && phase !== 'unmatched') return
       // Let the kernel finish the job (and save) first.
       setTimeout(() => !ctx.isDisposed && void maintain(), 0)
     })

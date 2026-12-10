@@ -1,7 +1,7 @@
 # Hands for Bots — Roadmap v2
 
 **Horizonte:** 6–9 meses
-**Última atualização:** novembro/2026
+**Última atualização:** dezembro/2026
 
 Este documento substitui o roadmap de julho/2026. Ele redefine o posicionamento do Hands for Bots (H4B), descreve a arquitetura da v2 (tudo é plugin), mostra onde cada recurso atual se encaixa e ordena o trabalho em fases com critérios de saída.
 
@@ -513,6 +513,8 @@ Em 2026-11-25 ([ADR 0020](./docs/adr/0020-legendas-palavra-por-palavra.md)): leg
 
 Em 2026-11-29 ([ADR 0023](./docs/adr/0023-modelos-locais-capacidades-e-voz.md)): remoção do Vosk (`voskBrowserSTT` e `voskSTT` removidos do `voice`; `websocketSTT` permanece); capacidades do dispositivo no `@handsforbots/core` (`readDeviceCapabilities`, `classifyDeviceTier`, `matchesDevice`, `selectByDevice`, reexportados em `@handsforbots/voice`, com `overrides` para apps fora do navegador); descarregamento dinâmico (`unload()` em provedores e em `voice.unload(target?)`, `idleUnloadMs` nos modelos do `voice-models`, e `voice.setProviders()`); contratos de VAD plugável (`VoiceActivityDetector`, `VadSession`, `VadSpeechSegment`), `sileroVad` + `sileroVadModel()` (Silero VAD v5 ONNX ~1,8 MB com `onsetPaddingMs` padrão 300 ms); `whisperSTT` offline no navegador (`transformers.js`); `openMicrophone({ deviceId, signal })`, `resampleToWav` e `httpSTT` com `deviceId`/`format: 'wav'`/`vad`; streaming PCM16 sem pausas em `webAudioPlayer().playStream()` e `httpTTS({ stream })`; sondagem paralela de espelhos (`endpoints`/`mirrors`, `sourceUrls`, `orderModelSources`) e verificação de tamanho exato (`bytes`) antes do SHA-256 em `fetchModel`.
 
+Em 2026-12-10 ([ADR 0029](./docs/adr/0029-nucleo-fora-do-navegador.md)): o core e os plugins headless rodam fora do navegador (React Native com Hermes, Node, workers); o H4B não terá pacote de UI para React Native. `createH4B({ unmatched: 'drop' })` encerra a entrada sem comando na fase `unmatched`, sem histórico, erro nem transporte, para apps só de comandos; `setIdSource()` para runtimes sem `crypto`; `cloneJson` no lugar de `structuredClone`; `safeSourceUrl` falha fechado com `URL` incompleto. Guia em `docs/*/outside-the-browser.md`. Primeiro uso: um app React Native que só usa o menu. Pendente: testar no Hermes de verdade.
+
 ### Prioritário: revisão de XSS
 
 Antes da 1.0, revisar o H4B contra XSS, de ponta a ponta. A cripto do `storage-local` só limita o tempo em que a conversa fica legível; um script injetado na página lê o cookie da chave (não pode ser `HttpOnly`, o JavaScript precisa dela), chama o `backendKey` com as credenciais da sessão e lê `h4b.messages` em memória. Pontos a revisar:
@@ -696,6 +698,7 @@ P3 — reavaliar com demanda
 
 | Data | Alteração |
 |------|-----------|
+| 2026-12-10 | Core fora do navegador (ADR 0029): `unmatched: 'drop'` e fase `unmatched`, `setIdSource`, `cloneJson`, `safeSourceUrl` que falha fechado; guia `outside-the-browser.md` |
 | 2026-12-04 | Dores de um app em produção (polvo): `memory` com `compact: false` sem resumo antigo e salvando por `persist()` (ADR 0009); slot que sobrevive ao `reset()` (`reset: 'keep'`, ADR 0026); seções do servidor no estado explícito, escritas no stream e lidas tipadas (ADR 0027); chave de idempotência por requisição (`requestId`), `retry` antes do primeiro evento e `readAguiSignals` no AG-UI, `@handsforbots/core/schema` para validar tool calls no backend (ADR 0028) |
 | 2026-11-29 | Remoção do Vosk (`voskBrowserSTT`/`voskSTT`), capacidades do dispositivo no `core` (`selectByDevice`), `unload()`/`idleUnloadMs`/`setProviders()`, Silero VAD (`sileroVad`), `whisperSTT` offline, `httpSTT` com VAD/WAV, streaming PCM16 (`playStream`/`httpTTS`), espelhos (`orderModelSources`) e verificação de `bytes` (ADR 0023) |
 | 2026-11-26 | `ui.surface` implementado no `@handsforbots/core` como estímulo único de superfície (unificando componentes do host, MCP Apps e A2UI; `ui.render` removido sem compatibilidade) com separação explícita de `ui.effect`; `transport-agui` mapeando `a2ui-surface` (`ACTIVITY_SNAPSHOT`/`ACTIVITY_DELTA`) e `h4b.ui.surface` diretamente para `ui.surface`; base headless de `@handsforbots/a2ui` sobre `@a2ui/web_core` implementada (mantendo apresentação no app host; `callRendererFunction` / geração de `functions` no catálogo, bindings de renderers do host e guia `docs/*/architectures.md` permanecem planejados; ADR 0022) |

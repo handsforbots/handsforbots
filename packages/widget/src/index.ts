@@ -836,7 +836,9 @@ export class H4BChatElement extends BaseElement {
               ? s.done + direct
               : turn.phase === 'aborted'
                 ? s.aborted
-                : `${s.error}${turn.error ? `: ${turn.error}` : ''}`
+                : turn.phase === 'unmatched'
+                  ? s.unmatched
+                  : `${s.error}${turn.error ? `: ${turn.error}` : ''}`
     }, wait)
   }
 

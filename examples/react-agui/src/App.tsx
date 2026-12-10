@@ -391,6 +391,8 @@ function statusLabel(turn?: TurnStatus) {
       return `Pronto${route}`
     case 'aborted':
       return 'Cancelado'
+    case 'unmatched':
+      return 'Nenhum comando encontrado'
     case 'error':
       return `Erro: ${turn.error}`
   }

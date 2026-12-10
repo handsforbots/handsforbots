@@ -272,7 +272,7 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
         currentTurn = turnId
         return
       }
-      if (phase !== 'done' && phase !== 'error' && phase !== 'aborted') return
+      if (phase !== 'done' && phase !== 'error' && phase !== 'aborted' && phase !== 'unmatched') return
       if (currentTurn === turnId) currentTurn = undefined
       const queued = inTurn.get(turnId)
       inTurn.delete(turnId)

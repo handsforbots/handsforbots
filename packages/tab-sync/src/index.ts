@@ -15,7 +15,7 @@ export type TabSyncMode = 'sync' | 'notify' | 'off'
 
 export type TabActivity =
   | { kind: 'action'; name: string; origin: string; ok: boolean; error?: string }
-  | { kind: 'turn'; phase: 'done' | 'error' | 'aborted'; route?: Route }
+  | { kind: 'turn'; phase: 'done' | 'error' | 'aborted' | 'unmatched'; route?: Route }
   | { kind: 'reset' }
 
 export type TabSyncOptions = {
@@ -172,7 +172,7 @@ function sync(ctx: PluginContext, options: TabSyncOptions, channel: ChannelLike,
   }
 
   ctx.on('turn.status', (status) => {
-    if (!deferred || (status.phase !== 'done' && status.phase !== 'error' && status.phase !== 'aborted')) return
+    if (!deferred || (status.phase !== 'done' && status.phase !== 'error' && status.phase !== 'aborted' && status.phase !== 'unmatched')) return
     const pending = deferred
     deferred = undefined
     // Let the kernel finish its bookkeeping for the turn first.
@@ -195,7 +195,7 @@ function notify(ctx: PluginContext, options: TabSyncOptions, channel: ChannelLik
   )
   ctx.on('turn.status', ({ phase, route }) => {
     if (route === 'direct' || route === 'agent') return // reported as actions
-    if (phase === 'done' || phase === 'error' || phase === 'aborted') share({ kind: 'turn', phase, route })
+    if (phase === 'done' || phase === 'error' || phase === 'aborted' || phase === 'unmatched') share({ kind: 'turn', phase, ...(route ? { route } : {}) })
   })
   let threadId = ctx.app.conversation.threadId
   ctx.on('messages.changed', () => {
@@ -275,7 +275,7 @@ function parseTabActivity(raw: unknown): TabActivity | undefined {
     return { kind: 'action', name, origin, ok: value.ok, ...(error ? { error } : {}) }
   }
   if (value.kind === 'turn') {
-    if (value.phase !== 'done' && value.phase !== 'error' && value.phase !== 'aborted') return undefined
+    if (value.phase !== 'done' && value.phase !== 'error' && value.phase !== 'aborted' && value.phase !== 'unmatched') return undefined
     const route = typeof value.route === 'string' && ROUTES.has(value.route as Route) ? (value.route as Route) : undefined
     if (!onlyKeys(value, route === undefined ? ['kind', 'phase'] : ['kind', 'phase', 'route'])) return undefined
     return { kind: 'turn', phase: value.phase, ...(route ? { route } : {}) }
