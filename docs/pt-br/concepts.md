@@ -39,7 +39,7 @@ Cada trigger é resolvido por uma rota, registrada nas mensagens e no status do 
 | `agent` | Um agente externo (WebMCP) executou uma ação. |
 | `push` | O backend mandou estímulos fora de um turno (WebSocket, jobs longos). |
 
-Os turnos rodam um por vez, em ordem. Cada um tem status: `received → acting → done | error | aborted`. O que acontece com uma mensagem digitada ou falada enquanto um turno roda é a política de entrada (abaixo). As UIs devem mostrar a rota rápida (direta) e a lenta (LLM) com os mesmos estados, segurando cada um brevemente para comandos instantâneos não piscarem. O widget já faz isso.
+Os turnos rodam um por vez, em ordem. Cada um tem status: `received → acting → done | error | aborted`. Com `unmatched: 'drop'`, a entrada que nenhum comando nem captura pega termina em `received → unmatched`, sem nada no histórico e sem erro ([Fora do navegador](./outside-the-browser.md#comandos-sem-backend-de-conversa)). O que acontece com uma mensagem digitada ou falada enquanto um turno roda é a política de entrada (abaixo). As UIs devem mostrar a rota rápida (direta) e a lenta (LLM) com os mesmos estados, segurando cada um brevemente para comandos instantâneos não piscarem. O widget já faz isso.
 
 ## Ações
 

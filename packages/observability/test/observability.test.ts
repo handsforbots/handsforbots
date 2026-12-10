@@ -42,6 +42,18 @@ describe('observability plugin', () => {
   })
 })
 
+describe('unmatched turns', () => {
+  it("records turn.unmatched and closes the turn when the kernel drops input (unmatched: 'drop')", async () => {
+    const h4b = await createH4B({ unmatched: 'drop', plugins: [observability({ environment: 'test' })] }).start()
+    await h4b.ask('nada casa')
+    const obs = h4b.get('observability')!
+    const names = obs.getTimeline().map((e) => e.name)
+    expect(names).toEqual(expect.arrayContaining(['turn.started', 'turn.unmatched']))
+    expect(names).not.toContain('turn.error')
+    expect(obs.getMetrics().some((m) => m.name === 'h4b_turn_duration_ms' && m.labels?.phase === 'unmatched')).toBe(true)
+  })
+})
+
 describe('perceived latency', () => {
   it('records time to first visible response and turn duration per route', async () => {
     const h4b = await createH4B({

@@ -8,7 +8,7 @@ Este guia mostra como ler o histórico, como registrar nele eventos da sua inter
 
 | `role` | Quando entra | Campos úteis |
 |---|---|---|
-| `user` | Um sinal trigger inicia um turno | `parts`, `modality`, `source`, `signalId`, `route`, `createdAt` |
+| `user` | Um sinal trigger inicia um turno (não com `unmatched: 'drop'` quando nenhum comando nem captura o pega) | `parts`, `modality`, `source`, `signalId`, `route`, `createdAt` |
 | `assistant` | O backend (ou um comando direto) responde | `parts`, `toolCalls`, `streaming`, `route`, `createdAt` |
 | `tool` | Uma ação terminou | `toolCallId`, `name`, `result` ou `error`, `route`, `createdAt` |
 

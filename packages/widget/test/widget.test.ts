@@ -347,6 +347,21 @@ describe('<h4b-chat>', () => {
     expect(status.route).toBe('direct')
   })
 
+  it("shows 'No matching command' when the kernel drops unmatched input", async () => {
+    const h4b = createH4B({ unmatched: 'drop', plugins: [widget({ startOpen: true, language: 'en' })] })
+    await h4b.start()
+    live.push(h4b)
+    const root = document.querySelector('h4b-chat')!.shadowRoot!
+    const ended = h4b.when('turn.status', (s) => s.phase === 'unmatched')
+    type(root.querySelector('#chat_input') as HTMLElement, 'nothing matches')
+    await ended
+    const status = root.querySelector('.status') as HTMLElement
+    const deadline = Date.now() + 2000
+    while (status.dataset.phase !== 'unmatched' && Date.now() < deadline) await tick(10)
+    expect(status.textContent).toBe('No matching command')
+    expect(h4b.messages).toEqual([])
+  })
+
   it('labels actions by who ran them and paces bot messages that arrive together', async () => {
     vi.useFakeTimers()
     const transport = scripted(() => [

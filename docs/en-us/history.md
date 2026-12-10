@@ -8,7 +8,7 @@ This guide shows how to read the history, how to record interface events that do
 
 | `role` | Added when | Useful fields |
 |---|---|---|
-| `user` | A trigger signal starts a turn | `parts`, `modality`, `source`, `signalId`, `route`, `createdAt` |
+| `user` | A trigger signal starts a turn (not with `unmatched: 'drop'` when no command or capture takes it) | `parts`, `modality`, `source`, `signalId`, `route`, `createdAt` |
 | `assistant` | The backend (or a direct command) answers | `parts`, `toolCalls`, `streaming`, `route`, `createdAt` |
 | `tool` | An action finished | `toolCallId`, `name`, `result` or `error`, `route`, `createdAt` |
 

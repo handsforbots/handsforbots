@@ -39,7 +39,7 @@ Every trigger is resolved by one route, recorded on its messages and turn status
 | `agent` | An external agent (WebMCP) ran an action. |
 | `push` | The backend sent stimuli outside a turn (WebSocket, long jobs). |
 
-Turns run one at a time, in order. Each has a status: `received → acting → done | error | aborted`. What a typed or spoken message does when it arrives while a turn runs is the input policy (below). UIs should render both fast (direct) and slow (LLM) routes with the same states, holding each briefly so instant commands don't flicker. The widget does this for you.
+Turns run one at a time, in order. Each has a status: `received → acting → done | error | aborted`. With `unmatched: 'drop'`, input that no command or capture takes ends `received → unmatched`, with nothing in the history and no error ([Outside the browser](./outside-the-browser.md#commands-without-a-conversation-backend)). What a typed or spoken message does when it arrives while a turn runs is the input policy (below). UIs should render both fast (direct) and slow (LLM) routes with the same states, holding each briefly so instant commands don't flicker. The widget does this for you.
 
 ## Actions
 

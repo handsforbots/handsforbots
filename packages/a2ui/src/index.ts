@@ -9,6 +9,7 @@ import {
 } from '@a2ui/web_core/v1_0'
 import {
   applyPatch,
+  cloneJson,
   definePlugin,
   type JsonPatchOperation,
   type SurfacePartValue,
@@ -233,7 +234,7 @@ export const a2ui = definePlugin<A2UIOptions | undefined>({
 
       // snapshot
       if (surface.surfaceId && isRecord(surface.payload) && isRecord(surface.payload.content)) {
-        rawActivityContent.set(surface.surfaceId, structuredClone(surface.payload.content))
+        rawActivityContent.set(surface.surfaceId, cloneJson(surface.payload.content))
       }
       const messages = extractMessages(surface.payload)
       if (messages) process(messages, info)

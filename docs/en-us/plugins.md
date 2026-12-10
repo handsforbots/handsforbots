@@ -47,11 +47,14 @@ const h4b = createH4B({
   input?: { whileBusy?: 'interrupt' | 'queue' | 'merge' | { [modality]: … } | (signal) => … }, // what typed/spoken input does while busy (see Concepts)
   memory?: { … } | false,    // see memory
   consent?: { rules?, region?, initial?, manage?, channel? }, // see Consent
+  unmatched?: 'transport' | 'drop', // input no command takes: to the transport (default) or ends `unmatched`, silently
 })
 await h4b.start()
 ```
 
 Main API: `signal()`, `send()`, `ask()`, `runAction()`, `push()`, `interrupt()`, `setInput()`, `abort()`, `reset()`, `persist()`, `actions.register()`, `provide()/get()`, `on()/when()`, `intercept()`, `addMatcher()`, `capture()`, `subscribe()/getSnapshot()`, `use(plugin)`, `stop()`, `consent` (`state()`, `granted()`, `set()`, `setRegion()`, `ready()`, `snapshot()`, `subscribe()`). `withConsent(plugin, purpose | false)` gates a plugin on a consent purpose, or never gates it. Guide: [Consent](./consent.md).
+
+Outside the browser ([guide](./outside-the-browser.md)): `setIdSource(source?)` replaces, process-wide, the secure random source of `createId` (for runtimes without `crypto`); `cloneJson` copies JSON with `structuredClone` or, without it, through JSON.
 
 Sources and citations ([guide](./sources.md)): `sourceView`, `sourceGroups`, `sourcesOf`, `citedSources`, `citationSegments`, `validCitations`, `isCitation`, `safeSourceUrl`, `toSourcePart`, `inlineCitations` / `stripInlineCitations` (markers such as `[c3]` → citations, for backends and transports) and `utf8OffsetToIndex`.
 

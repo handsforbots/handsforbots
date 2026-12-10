@@ -212,6 +212,20 @@ Supports [ADR 0028](../adr/0028-chave-por-requisicao-e-sinais-no-backend.md). Ac
 | [AG-UI: RunAgentInput](https://docs.ag-ui.com/sdk/js/core/types) | The run input: `threadId`, `runId`, `messages`, `tools`, `context` (text values), `state`, `forwardedProps` | Why the key goes in `forwardedProps` and data parts are lines of text in `context` |
 | [Fetch: CORS-safelisted request headers](https://fetch.spec.whatwg.org/#cors-safelisted-request-header) | Headers a cross-origin request may send without the server listing them in `Access-Control-Allow-Headers` | Why the header is opt-in and the key goes in the body by default |
 
+## JavaScript runtimes outside the browser
+
+Supports [ADR 0029](../adr/0029-nucleo-fora-do-navegador.md) and [Outside the browser](./outside-the-browser.md). Accessed 2026-12-10.
+
+| Source | What it is | Use in H4B |
+|---|---|---|
+| [Hermes: features](https://github.com/facebook/hermes/blob/main/doc/Features.md) | The JavaScript engine of React Native and the language features it supports | Why the guide asks apps to check `Object.hasOwn` and `Array.prototype.at` against their Hermes version |
+| [React Native: networking](https://reactnative.dev/docs/network) | React Native's `fetch` | Its `fetch` does not stream the response body, which the transports read |
+| [Expo: `expo/fetch`](https://docs.expo.dev/versions/latest/sdk/expo/) | A `fetch` whose `response.body` streams on mobile, plus `TextDecoder` | Suggested for the transports' `fetch` option |
+| [react-native-get-random-values](https://github.com/LinusU/react-native-get-random-values) | Polyfill for `crypto.getRandomValues` backed by the platform's secure random source | One of the two ways to make `createId` work, named in its error |
+| [Expo Crypto](https://docs.expo.dev/versions/latest/sdk/crypto/) | `randomUUID()` and secure random bytes for Expo apps | Example of a source for `setIdSource` |
+| [react-native-url-polyfill](https://github.com/charpeni/react-native-url-polyfill) | A full `URL`/`URLSearchParams` for React Native, whose own `URL` leaves parts unimplemented | Why `safeSourceUrl` fails closed when `URL` throws |
+| [MDN: `structuredClone()`](https://developer.mozilla.org/en-US/docs/Web/API/Window/structuredClone) | Deep copy of structured data, a web platform API | `cloneJson` uses it when present and copies through JSON otherwise |
+
 ## Distribution: packages and agent skills
 
 Supports [Packages](./packages.md), the [skills](../../skills/README.md) and the plugin manifest in `.claude-plugin/`. Accessed 2026-11-16.

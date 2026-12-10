@@ -212,6 +212,20 @@ Apoia o [ADR 0028](../adr/0028-chave-por-requisicao-e-sinais-no-backend.md). Ace
 | [AG-UI: RunAgentInput](https://docs.ag-ui.com/sdk/js/core/types) | A entrada da run: `threadId`, `runId`, `messages`, `tools`, `context` (valores em texto), `state`, `forwardedProps` | Por que a chave vai em `forwardedProps` e as partes `data` são linhas de texto no `context` |
 | [Fetch: headers de requisição liberados pelo CORS](https://fetch.spec.whatwg.org/#cors-safelisted-request-header) | Headers que uma requisição cross-origin pode mandar sem o servidor listá-los em `Access-Control-Allow-Headers` | Por que o header é opcional e a chave vai no corpo por padrão |
 
+## Runtimes JavaScript fora do navegador
+
+Apoia o [ADR 0029](../adr/0029-nucleo-fora-do-navegador.md) e [Fora do navegador](./outside-the-browser.md). Acesso em 2026-12-10.
+
+| Fonte | O que é | Uso no H4B |
+|---|---|---|
+| [Hermes: recursos](https://github.com/facebook/hermes/blob/main/doc/Features.md) | O motor JavaScript do React Native e os recursos da linguagem que ele suporta | Por que o guia pede para conferir `Object.hasOwn` e `Array.prototype.at` na versão do Hermes do app |
+| [React Native: rede](https://reactnative.dev/docs/network) | O `fetch` do React Native | Esse `fetch` não entrega o corpo da resposta em streaming, e os transportes leem o corpo assim |
+| [Expo: `expo/fetch`](https://docs.expo.dev/versions/latest/sdk/expo/) | Um `fetch` com `response.body` em streaming no celular, mais `TextDecoder` | Sugerido para a opção `fetch` dos transportes |
+| [react-native-get-random-values](https://github.com/LinusU/react-native-get-random-values) | Polyfill de `crypto.getRandomValues` sobre a fonte aleatória segura da plataforma | Uma das duas saídas para o `createId`, citada no erro dele |
+| [Expo Crypto](https://docs.expo.dev/versions/latest/sdk/crypto/) | `randomUUID()` e bytes aleatórios seguros para apps Expo | Exemplo de fonte para o `setIdSource` |
+| [react-native-url-polyfill](https://github.com/charpeni/react-native-url-polyfill) | `URL`/`URLSearchParams` completos para o React Native, cujo `URL` próprio deixa partes sem implementar | Por que o `safeSourceUrl` falha fechado quando o `URL` lança |
+| [MDN: `structuredClone()`](https://developer.mozilla.org/pt-BR/docs/Web/API/Window/structuredClone) | Cópia profunda de dados estruturados, API da plataforma web | O `cloneJson` usa quando existe e copia por JSON quando não existe |
+
 ## Distribuição: pacotes e skills para agentes
 
 Apoia [Pacotes](./packages.md), as [skills](../../skills/README.md) e o manifesto de plugin em `.claude-plugin/`. Acesso em 2026-11-16.

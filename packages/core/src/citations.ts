@@ -362,16 +362,17 @@ export function safeSourceUrl(url: string | undefined, options: SafeSourceUrlOpt
   const value = url.trim()
   if (/^#[^\s#]+$/.test(value)) return value
   if (!/^https?:\/\//i.test(value)) return undefined
-  let parsed: URL
+  // Inside the try: some runtimes' URL throws on reading the parts (React
+  // Native without a polyfill), and then the source has no URL.
   try {
-    parsed = new URL(value)
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined
+    if (parsed.username || parsed.password || !parsed.hostname) return undefined
+    if (options.hosts && !options.hosts.some((h) => hostMatches(parsed.hostname, h))) return undefined
+    return parsed.href
   } catch {
     return undefined
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined
-  if (parsed.username || parsed.password || !parsed.hostname) return undefined
-  if (options.hosts && !options.hosts.some((h) => hostMatches(parsed.hostname, h))) return undefined
-  return parsed.href
 }
 
 function hostMatches(host: string, pattern: string): boolean {

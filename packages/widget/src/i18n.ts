@@ -10,6 +10,8 @@ export type Strings = {
   done: string
   error: string
   aborted: string
+  /** Turn status when no command matched and the kernel drops such input (`unmatched: 'drop'`). */
+  unmatched: string
   /** Tooltip on a reply cut short by the user. */
   interrupted: string
   /** Heading of the sources under a reply. */
@@ -77,6 +79,7 @@ const pt: Strings = {
   done: 'Pronto',
   error: 'Algo deu errado',
   aborted: 'Cancelado',
+  unmatched: 'Nenhum comando encontrado',
   interrupted: 'Interrompida',
   sources: 'Fontes',
   consultedSources: 'Também consultadas',
@@ -134,6 +137,7 @@ export const STRINGS: Record<string, Strings> = {
     done: 'Done',
     error: 'Something went wrong',
     aborted: 'Cancelled',
+    unmatched: 'No matching command',
     interrupted: 'Interrupted',
     sources: 'Sources',
     consultedSources: 'Also consulted',

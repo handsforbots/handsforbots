@@ -1,3 +1,4 @@
+import { cloneJson } from './clone.js'
 import type { JsonPatchOperation } from './types.js'
 
 const MAX_OPERATIONS = 1000
@@ -6,7 +7,7 @@ const MAX_PATH_DEPTH = 32
 /** Applies RFC 6902 operations immutably. Supports add, remove, replace, move, copy and test. */
 export function applyPatch<T>(document: T, operations: JsonPatchOperation[]): T {
   if (operations.length > MAX_OPERATIONS) throw new Error(`JSON patch exceeds ${MAX_OPERATIONS} operations`)
-  let doc: unknown = structuredClone(document)
+  let doc: unknown = cloneJson(document)
   for (const op of operations) {
     switch (op.op) {
       case 'add':
@@ -22,7 +23,7 @@ export function applyPatch<T>(document: T, operations: JsonPatchOperation[]): T 
         const from = parse(op.from ?? '')
         const value = getAt(doc, from)
         if (value === undefined) throw new Error(`JSON patch copy source missing at ${op.from ?? ''}`)
-        doc = setAt(doc, parse(op.path), structuredClone(value), 'add')
+        doc = setAt(doc, parse(op.path), cloneJson(value), 'add')
         break
       }
       case 'move': {

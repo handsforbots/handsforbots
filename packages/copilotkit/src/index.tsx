@@ -228,6 +228,10 @@ export function mirrorDirectTurns(h4b: H4B, getAgent: () => AgentLike): () => vo
   return h4b.on('turn.status', async (status) => {
     // First status of a turn comes before any of its messages is appended.
     if (!starts.has(status.turnId)) starts.set(status.turnId, h4b.messages.length)
+    if (status.phase === 'unmatched') {
+      starts.delete(status.turnId)
+      return
+    }
     if (status.phase !== 'done' && status.phase !== 'error') return
     const start = starts.get(status.turnId) ?? h4b.messages.length
     starts.delete(status.turnId)

@@ -90,6 +90,13 @@ export type H4BOptions = {
    * reply came out yet (ADR 0011). Change it at runtime with `setInput()`.
    */
   input?: InputOptions
+  /**
+   * What happens to input that no capture or command takes. `'transport'`
+   * (default): it goes to the transport, and is an error when there is none.
+   * `'drop'`: the turn ends in the `unmatched` phase, with nothing added to
+   * the history, no error and no transport call (ADR 0029).
+   */
+  unmatched?: 'transport' | 'drop'
 }
 
 export type H4BSnapshot = {
@@ -142,7 +149,7 @@ type Job =
   | { kind: 'push'; stimuli: Iterable<Stimulus> | AsyncIterable<Stimulus>; done: () => void }
   | { kind: 'action'; name: string; args: unknown; origin: Origin; done: (outcome: ActionOutcome) => void }
 
-const FINAL_PHASES: TurnPhase[] = ['done', 'error', 'aborted']
+const FINAL_PHASES: TurnPhase[] = ['done', 'error', 'aborted', 'unmatched']
 
 export function createH4B(options: H4BOptions = {}): H4B {
   return new H4B(options)
@@ -1122,6 +1129,10 @@ export class H4B {
       // Interrupted before it started.
       if (controller.signal.aborted) {
         this.setStatus(turnId, 'aborted', route, signal)
+        return
+      }
+      if (route === 'transport' && this.options.unmatched === 'drop') {
+        this.setStatus(turnId, 'unmatched', undefined, signal)
         return
       }
       if (this.current?.turnId === turnId) this.current.route = route

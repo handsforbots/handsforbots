@@ -47,11 +47,14 @@ const h4b = createH4B({
   input?: { whileBusy?: 'interrupt' | 'queue' | 'merge' | { [modality]: … } | (signal) => … }, // o que a entrada faz com o assistente ocupado (veja Conceitos)
   memory?: { … } | false,    // veja memory
   consent?: { rules?, region?, initial?, manage?, channel? }, // veja Consentimento
+  unmatched?: 'transport' | 'drop', // entrada que nenhum comando pega: vai ao transporte (padrão) ou termina `unmatched`, em silêncio
 })
 await h4b.start()
 ```
 
 API principal: `signal()`, `send()`, `ask()`, `runAction()`, `push()`, `interrupt()`, `setInput()`, `abort()`, `reset()`, `persist()`, `actions.register()`, `provide()/get()`, `on()/when()`, `intercept()`, `addMatcher()`, `capture()`, `subscribe()/getSnapshot()`, `use(plugin)`, `stop()`, `consent` (`state()`, `granted()`, `set()`, `setRegion()`, `ready()`, `snapshot()`, `subscribe()`). O `withConsent(plugin, finalidade | false)` condiciona um plugin a uma finalidade de consentimento, ou o deixa sempre livre. Guia: [Consentimento](./consent.md).
+
+Fora do navegador ([guia](./outside-the-browser.md)): `setIdSource(source?)` troca, no processo inteiro, a fonte aleatória segura do `createId` (para runtimes sem `crypto`); `cloneJson` copia JSON com `structuredClone` ou, sem ele, por JSON.
 
 Fontes e citações ([guia](./sources.md)): `sourceView`, `sourceGroups`, `sourcesOf`, `citedSources`, `citationSegments`, `validCitations`, `isCitation`, `safeSourceUrl`, `toSourcePart`, `inlineCitations` / `stripInlineCitations` (marcadores como `[c3]` → citações, para backends e transportes) e `utf8OffsetToIndex`.
 

@@ -13,6 +13,7 @@ Verified against `packages/core/src/kernel.ts`, `actions.ts`, the transports and
 | `maxActionRoundtrips` | `5` | Assistant ↔ client action rounds per turn before the turn errors. |
 | `onError` | `console.error` | Receives listener, storage, matcher and turn errors with a `source`. |
 | `input` | `{ whileBusy: 'interrupt' }` | What typed/spoken triggers do while a turn runs: `interrupt`, `merge`, `queue`, per modality or a function. Change with `setInput()`; read from `getSnapshot().input`. See below. |
+| `unmatched` | `'transport'` | Input no capture or command takes. `'drop'`: the turn ends `received → unmatched` with no route, nothing in the history, no `error`, no stimulus and no transport call (even with one mounted); `once` context signals stay. `ask()`/`when()` resolve on it (`messages: []`). ADR 0029. |
 | `memory` | `{ send: 20, keep: 100, compact: 'local' }` | The memory plugin, mounted automatically. `false` unplugs it; a `memory(...)` in `plugins` replaces it. See below. |
 
 ## The queue
@@ -29,7 +30,7 @@ Signals (triggers), `runAction` and `push` are jobs processed **one at a time, i
 
 ## Routing a trigger
 
-`signal.before` interceptors → most recent `capture` that accepts it (route `capture`) → first matcher above the threshold whose action is exposed to `user` (route `direct`) → transport (route `transport`). The user message is appended with that route before acting.
+`signal.before` interceptors → most recent `capture` that accepts it (route `capture`) → first matcher above the threshold whose action is exposed to `user` (route `direct`) → transport (route `transport`), or, with `unmatched: 'drop'`, the end of the turn in phase `unmatched` (nothing appended). The user message is appended with the route before acting.
 
 ## What each transport sends
 
@@ -77,7 +78,7 @@ await h4b.push([
 
 ## Events (notifications; never block the flow)
 
-`signal`, `context.changed`, `turn.status` (`received → acting → done | error | aborted`, with `route`), `stimulus`, `messages.changed` (fires on every streamed delta), `state.changed`, `action.invoked`, `service.provided`, `service.removed`, `plugin.mounted`, `plugin.disposed`, `consent.changed`, `turn.interrupted`, `signal.merged`, `queue.paused`, `error` (plus plugin events such as `voice.decision` and `voice.speech`). A failing listener never breaks others; its error goes to `onError`.
+`signal`, `context.changed`, `turn.status` (`received → acting → done | error | aborted`, or `received → unmatched` under `unmatched: 'drop'`; with `route`), `stimulus`, `messages.changed` (fires on every streamed delta), `state.changed`, `action.invoked`, `service.provided`, `service.removed`, `plugin.mounted`, `plugin.disposed`, `consent.changed`, `turn.interrupted`, `signal.merged`, `queue.paused`, `error` (plus plugin events such as `voice.decision` and `voice.speech`). A failing listener never breaks others; its error goes to `onError`.
 
 ## Storage and tabs
 

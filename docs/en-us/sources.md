@@ -137,7 +137,7 @@ for (const article of sourceGroups(sourceView(message))) {
 
 ## Security
 
-URLs come from the backend and end up in the page. Render them only through `safeSourceUrl(url, { hosts? })`: it accepts absolute `http:`/`https:` URLs without credentials, and same-page anchors (`#section`). Relative paths (`/a`, `./a`, `//host/a`), `javascript:`, `data:` and anything else give `undefined`. Render `title`, `trail` and `excerpt` as text, never as HTML. The widget does both.
+URLs come from the backend and end up in the page. Render them only through `safeSourceUrl(url, { hosts? })`: it accepts absolute `http:`/`https:` URLs without credentials, and same-page anchors (`#section`). Relative paths (`/a`, `./a`, `//host/a`), `javascript:`, `data:` and anything else give `undefined`, and so does a runtime whose `URL` cannot read the parts (React Native without a polyfill). Render `title`, `trail` and `excerpt` as text, never as HTML. The widget does both.
 
 ## Testing
 
