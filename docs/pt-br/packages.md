@@ -242,7 +242,7 @@ Efeitos para a fala sintetizada escritos em JSON (nomes e unidades do Web Audio)
 
 ### `@handsforbots/menu`
 
-Comandos diretos que rodam no aparelho sem o LLM: comandos com barra (`/atrasados`), padrões (`mostrar pedidos {status}`) e frases tolerantes a erros de digitação por idioma, boas para a fala. Negações, perguntas digitadas e empates vão para o LLM; se quiser, o menu pergunta "Você quis dizer…?". Sugestões enquanto a pessoa digita.
+Comandos diretos que rodam no aparelho sem o LLM: comandos com barra (`/atrasados`), padrões (`mostrar pedidos {status}`) e frases tolerantes a erros de digitação por idioma, boas para a fala. Valores ditos numa frase depois de palavras-chave, em qualquer ordem ("item 2 nome arroz Camil preço 39,90"), com números, dinheiro e quantidades em algarismos ou por extenso. Conjuntos de comandos por tela, ligados e desligados com o app rodando. Negações, perguntas digitadas e empates vão para o LLM; se quiser, o menu pergunta "Você quis dizer…?". Sugestões enquanto a pessoa digita.
 
 - **Precisa de:** `@handsforbots/core`.
 - **Instalação:**
@@ -252,7 +252,7 @@ Comandos diretos que rodam no aparelho sem o LLM: comandos com barra (`/atrasado
   ```
 
 - **Funciona com:** suas ações (cada comando roda uma), o widget (sugestões), `voice` (comandos falados), `keyboard` (paleta).
-- **Por exemplo:** respostas instantâneas para os comandos mais usados; uma paleta de comandos; continuar funcionando quando o LLM está lento ou fora do ar.
+- **Por exemplo:** respostas instantâneas para os comandos mais usados; uma paleta de comandos; continuar funcionando quando o LLM está lento ou fora do ar; editar um formulário por voz num app sem LLM.
 
 ### `@handsforbots/keyboard`
 

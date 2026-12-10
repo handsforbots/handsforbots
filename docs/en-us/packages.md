@@ -242,7 +242,7 @@ Effects for synthesized speech written as JSON (Web Audio names and units): filt
 
 ### `@handsforbots/menu`
 
-Direct commands that run on the device without the LLM: slash commands (`/late`), patterns (`show {status} orders`) and typo-tolerant phrases per language, good for speech. Negations, typed questions and close calls go to the LLM; optionally the menu asks "Did you mean…?". Suggestions while typing.
+Direct commands that run on the device without the LLM: slash commands (`/late`), patterns (`show {status} orders`) and typo-tolerant phrases per language, good for speech. Values said in a sentence after keywords, in any order ("item 2 name Camil rice price 39.90"), with numbers, money and quantities in digits or words. Command sets per screen, turned on and off while the app runs. Negations, typed questions and close calls go to the LLM; optionally the menu asks "Did you mean…?". Suggestions while typing.
 
 - **Needs:** `@handsforbots/core`.
 - **Install:**
@@ -252,7 +252,7 @@ Direct commands that run on the device without the LLM: slash commands (`/late`)
   ```
 
 - **Works with:** your actions (each command runs one), the widget (suggestions), `voice` (spoken commands), `keyboard` (palette).
-- **For instance:** instant answers for the commands people use most; a command palette; working when the LLM is slow or down.
+- **For instance:** instant answers for the commands people use most; a command palette; working when the LLM is slow or down; editing a form by voice in an app with no LLM.
 
 ### `@handsforbots/keyboard`
 

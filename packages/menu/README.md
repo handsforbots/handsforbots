@@ -1,6 +1,6 @@
 # @handsforbots/menu
 
-Plugin. Direct commands (no LLM) for Hands for Bots: slash, patterns and fuzzy phrases.
+Plugin. Direct commands (no LLM) for Hands for Bots: slash, patterns, fuzzy phrases, keyword-led values (slots) and per-screen command sets.
 
 Part of [Hands for Bots](https://github.com/handsforbots/handsforbots), a headless multimodal and action layer between users, GUIs and agents.
 

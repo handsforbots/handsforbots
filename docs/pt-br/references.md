@@ -184,6 +184,16 @@ Apoia a decisão em aberto 4 do [ROADMAP](../../ROADMAP.md) (embeddings no naveg
 |---|---|---|
 | `@alexlana/agent-intents` (backend do polvo, repositório privado do alexlana) | Respostas fixas antes do LLM: compara a mensagem com frases de exemplo de cada intent e só responde quando a pontuação passa do `threshold` **e** vence a segunda intent pela `margin`; o que não respondeu vai a uma caixa de entrada que uma pessoa classifica | Referência para o matcher semântico do menu: resposta errada é pior que nenhuma (abaixo das duas condições, vai ao LLM) e nada do que o usuário escreve vira exemplo sozinho |
 
+### Valores ditos numa frase (`slots`)
+
+Lido em 2026-12-10. Nada aqui foi medido por nós.
+
+| Fonte | O que é | Uso no H4B |
+|---|---|---|
+| [Rhasspy: sentences e slots](https://rhasspy.readthedocs.io/en/latest/training/) | Assistente de voz offline em que cada intent é uma gramática de frases com slots nomeados e listas de valores | Base da escolha por gramática em vez de modelo: o app declara as palavras-chave, e o que não cabe não casa |
+| [Picovoice Rhino](https://picovoice.ai/docs/rhino/) | Speech-to-intent no aparelho, com um "contexto" de expressões e slots carregado por tela (produto comercial) | Referência para os conjuntos ativáveis: as regras valem só no contexto em que o usuário está |
+| [Duckling](https://github.com/facebook/duckling) | Biblioteca em Haskell que extrai números, valores em dinheiro e quantidades de texto em vários idiomas | Referência para os tipos `number`, `money` e `quantity`; o H4B lê só o que esses tipos precisam, em TypeScript e sem dependência |
+
 ## Estado explícito da conversa
 
 Apoia o [ADR 0019](../adr/0019-estado-explicito-da-conversa.md) e [Estado explícito da conversa](./conversation-state.md). Acesso em 2026-11-14. Lido em documentação e artigos; nenhum desses sistemas foi rodado por nós, e os números são dos autores.

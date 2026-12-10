@@ -515,6 +515,8 @@ Em 2026-11-29 ([ADR 0023](./docs/adr/0023-modelos-locais-capacidades-e-voz.md)):
 
 Em 2026-12-10 ([ADR 0029](./docs/adr/0029-nucleo-fora-do-navegador.md)): o core e os plugins headless rodam fora do navegador (React Native com Hermes, Node, workers); o H4B não terá pacote de UI para React Native. `createH4B({ unmatched: 'drop' })` encerra a entrada sem comando na fase `unmatched`, sem histórico, erro nem transporte, para apps só de comandos; `setIdSource()` para runtimes sem `crypto`; `cloneJson` no lugar de `structuredClone`; `safeSourceUrl` falha fechado com `URL` incompleto. Guia em `docs/*/outside-the-browser.md`. Primeiro uso: um app React Native que só usa o menu. Pendente: testar no Hermes de verdade.
 
+Em 2026-12-10, no mesmo app: o `menu` lê valores ditos numa frase (`slots` depois de palavras-chave, em qualquer ordem, com `trigger` opcional e tipos `number`, `money`, `quantity`, `flag`, `enum`; números por extenso em pt, es e en) e tem conjuntos de comandos por tela, desligados até `enable(nome)`. É gramática, não modelo: frase que não cabe inteira não casa e, com `unmatched: 'drop'`, termina em silêncio. Referências em `docs/*/references.md` § Valores ditos numa frase.
+
 ### Prioritário: revisão de XSS
 
 Antes da 1.0, revisar o H4B contra XSS, de ponta a ponta. A cripto do `storage-local` só limita o tempo em que a conversa fica legível; um script injetado na página lê o cookie da chave (não pode ser `HttpOnly`, o JavaScript precisa dela), chama o `backendKey` com as credenciais da sessão e lê `h4b.messages` em memória. Pontos a revisar:
@@ -698,6 +700,7 @@ P3 — reavaliar com demanda
 
 | Data | Alteração |
 |------|-----------|
+| 2026-12-10 | `menu`: `slots`, `trigger`, placeholders tipados (`{item:number}`), conjuntos ativáveis (`sets`, `enable`/`disable`/`define`) e os parsers `parseNumber`, `parseMoney`, `parseQuantity` |
 | 2026-12-10 | Core fora do navegador (ADR 0029): `unmatched: 'drop'` e fase `unmatched`, `setIdSource`, `cloneJson`, `safeSourceUrl` que falha fechado; guia `outside-the-browser.md` |
 | 2026-12-04 | Dores de um app em produção (polvo): `memory` com `compact: false` sem resumo antigo e salvando por `persist()` (ADR 0009); slot que sobrevive ao `reset()` (`reset: 'keep'`, ADR 0026); seções do servidor no estado explícito, escritas no stream e lidas tipadas (ADR 0027); chave de idempotência por requisição (`requestId`), `retry` antes do primeiro evento e `readAguiSignals` no AG-UI, `@handsforbots/core/schema` para validar tool calls no backend (ADR 0028) |
 | 2026-11-29 | Remoção do Vosk (`voskBrowserSTT`/`voskSTT`), capacidades do dispositivo no `core` (`selectByDevice`), `unload()`/`idleUnloadMs`/`setProviders()`, Silero VAD (`sileroVad`), `whisperSTT` offline, `httpSTT` com VAD/WAV, streaming PCM16 (`playStream`/`httpTTS`), espelhos (`orderModelSources`) e verificação de `bytes` (ADR 0023) |

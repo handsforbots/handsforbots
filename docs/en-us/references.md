@@ -184,6 +184,16 @@ Supports open decision 4 in the [ROADMAP](../../ROADMAP.md) (in-browser embeddin
 |---|---|---|
 | `@alexlana/agent-intents` (the octopus backend, alexlana's private repository) | Fixed answers before the LLM: compares the message with example phrases for each intent and only answers when the score reaches `threshold` **and** beats the runner-up intent by `margin`; what it did not answer goes to an inbox that a person labels | Reference for the menu's semantic matcher: a wrong answer is worse than none (below both conditions, it goes to the LLM), and nothing users type becomes an example on its own |
 
+### Values said in a sentence (`slots`)
+
+Read on 2026-12-10. Nothing here was measured by us.
+
+| Source | What it is | Use in H4B |
+|---|---|---|
+| [Rhasspy: sentences and slots](https://rhasspy.readthedocs.io/en/latest/training/) | Offline voice assistant where each intent is a grammar of sentences with named slots and value lists | Basis for choosing a grammar over a model: the app declares the keywords, and what does not fit does not match |
+| [Picovoice Rhino](https://picovoice.ai/docs/rhino/) | On-device speech-to-intent, with a "context" of expressions and slots loaded per screen (commercial product) | Reference for command sets: the rules apply only in the context the user is in |
+| [Duckling](https://github.com/facebook/duckling) | Haskell library that extracts numbers, amounts of money and quantities from text in many languages | Reference for the `number`, `money` and `quantity` types; H4B reads only what those types need, in TypeScript with no dependency |
+
 ## Explicit conversation state
 
 Supports [ADR 0019](../adr/0019-estado-explicito-da-conversa.md) and [Explicit conversation state](./conversation-state.md). Accessed 2026-11-14. Read from documentation and papers; none of these systems was run by us, and numbers are the authors'.

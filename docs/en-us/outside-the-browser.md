@@ -55,6 +55,45 @@ h4b.on('turn.status', (status) => {
 - `ask()` and `when()` resolve on `unmatched` too. `ask()` gives `messages: []`.
 - The `memory` plugin, mounted by default, makes no network calls unless you give it a `Summarizer` such as `httpSummarizer`.
 
+### Sentences with values
+
+In an app without an LLM, the user can dictate the data of a form in one sentence. Use `slots`, and keep each screen's commands in a set that is on only while the screen is open:
+
+```ts
+const h4b = createH4B({
+  unmatched: 'drop',
+  plugins: [
+    menu({
+      language: 'en',
+      sets: {
+        'review-receipt': [
+          {
+            action: 'edit_item',
+            trigger: ['on item {item:number}', 'item {item:number}'],
+            fillers: ['change', 'set'],
+            slots: {
+              name: { keywords: ['name', 'product'] },
+              price: { keywords: ['price', 'value'], type: 'money' },
+            },
+          },
+          { action: 'discard_item', patterns: ['discard item {item:number}'] },
+        ],
+      },
+    }),
+  ],
+  actions: [
+    { name: 'edit_item', description: 'Edits a receipt item', handler: (args) => editItem(args) },
+    { name: 'discard_item', description: 'Discards a receipt line', handler: (args) => discardItem(args) },
+  ],
+})
+
+const off = h4b.get('menu').enable('review-receipt') // when the review opens
+// "on item 2 change name to Camil rice and price to 39.90" → edit_item { item: 2, name: 'Camil rice', price: 39.9 }
+off() // when it closes
+```
+
+The action gets only what was said. Merging it with what the form already holds is up to the app.
+
 ## Persistence
 
 `storage-local` uses browser storage. `storage-backend` keeps the conversation id in `localStorage`. Outside the browser, provide your own `storage` service: `load()`, `save(snapshot)` and `clear()`, sync or async. The kernel validates what `load()` returns before restoring it. A store on the device, for example with AsyncStorage:

@@ -55,6 +55,45 @@ h4b.on('turn.status', (status) => {
 - `ask()` e `when()` também resolvem em `unmatched`. O `ask()` devolve `messages: []`.
 - O plugin `memory`, montado por padrão, não faz chamada de rede, a não ser que você passe um `Summarizer` como o `httpSummarizer`.
 
+### Frases com valores
+
+Num app sem LLM, o usuário pode ditar os dados de um formulário numa frase. Use `slots` e deixe os comandos de cada tela num conjunto, ligado só enquanto a tela está aberta:
+
+```ts
+const h4b = createH4B({
+  unmatched: 'drop',
+  plugins: [
+    menu({
+      language: 'pt-br',
+      sets: {
+        'revisar-cupom': [
+          {
+            action: 'editar_item',
+            trigger: ['no item {item:number}', 'item {item:number}'],
+            fillers: ['alterar', 'mudar'],
+            slots: {
+              nome: { keywords: ['nome', 'produto'] },
+              preco: { keywords: ['preço', 'valor'], type: 'money' },
+            },
+          },
+          { action: 'descartar_item', patterns: ['descartar item {item:number}'] },
+        ],
+      },
+    }),
+  ],
+  actions: [
+    { name: 'editar_item', description: 'Edita um item do cupom', handler: (args) => editarItem(args) },
+    { name: 'descartar_item', description: 'Descarta uma linha do cupom', handler: (args) => descartarItem(args) },
+  ],
+})
+
+const desligar = h4b.get('menu').enable('revisar-cupom') // ao abrir a revisão
+// "no item 2 alterar nome para arroz Camil e preço para 39,90" → editar_item { item: 2, nome: 'arroz Camil', preco: 39.9 }
+desligar() // ao sair
+```
+
+A ação recebe só o que foi dito. Juntar com o que já estava no formulário fica a cargo do app.
+
 ## Persistência
 
 O `storage-local` usa o armazenamento do navegador, e o `storage-backend` guarda o id da conversa no `localStorage`. Fora do navegador, forneça um serviço `storage` próprio: `load()`, `save(snapshot)` e `clear()`, síncronos ou assíncronos. O kernel valida o que o `load()` devolve antes de restaurar. Um armazenamento no aparelho, por exemplo com AsyncStorage:
