@@ -418,6 +418,9 @@ describe('<h4b-chat>', () => {
     const root = document.querySelector('h4b-chat')!.shadowRoot!
     const mic = root.querySelector('#speech_button') as HTMLButtonElement
     expect(mic.hidden).toBe(false)
+    mic.setPointerCapture = vi.fn(() => {
+      throw new DOMException('No active pointer', 'NotFoundError')
+    })
     mic.dispatchEvent(new Event('pointerdown'))
     await tick()
     expect(voice.listen).toHaveBeenCalledWith({ until: 'stop' })

@@ -1139,7 +1139,11 @@ export class H4BChatElement extends BaseElement {
       const voice = this.voice()
       if (!voice || voice.getState().mode !== 'push-to-talk') return
       event.preventDefault()
-      mic.setPointerCapture?.(event.pointerId)
+      try {
+        mic.setPointerCapture?.(event.pointerId)
+      } catch {
+        // Synthetic or cancelled pointer events may have no active pointer id.
+      }
       void voice.listen({ until: 'stop' })
     })
     const release = () => {
