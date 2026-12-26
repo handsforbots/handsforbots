@@ -347,6 +347,19 @@ Presentation categories with a closed vocabulary that the page reacts to: a char
 
 - **For instance:** an avatar that looks confused after repeated misunderstandings; a background that follows the topic; a red outline when a support case becomes urgent.
 
+### `@handsforbots/inline-actions`
+
+Fire-and-forget actions embedded in streamed assistant text (`[[wink]]`, `[[open_gallery {"id":"autotrac"}]]`), validated through `ActionRegistry` (blocking `destructive` / `confirm: 'always'`), synced word-by-word with `@handsforbots/voice` and `@handsforbots/captions` (cancelling pending actions on interruption), and optionally extracted on the client for legacy text-only chatbots.
+
+- **Needs:** `@handsforbots/core`.
+- **Install:**
+
+  ```bash
+  npm install @handsforbots/inline-actions@alpha @handsforbots/core@alpha
+  ```
+
+- **For instance:** a 3D character winking at the exact word of a joke; opening a project gallery right as the bot says *"look how it turned out"*; upgrading a text-only legacy chatbot without tool calling.
+
 ### `@handsforbots/captions`
 
 Word-by-word captions and reading cadence: follows the bot's voice when it speaks (`voice.word`), or drives assistant replies with a smooth reading cadence when voice is absent or silent. Includes a headless cadence (`@handsforbots/captions/cadence`) and a ready-made renderer and `<h4b-caption>` custom element (`@handsforbots/captions/element`) with `karaoke` and `reveal` (speech-bubble) modes.

@@ -10,7 +10,7 @@ v2 is a rewrite: there is no compatibility layer. Configuration moves from `new 
 | Core Input/Output `Text`, layouts, colors | `widget({ layout, color, botName, avatar, … })` |
 | Core Input/Output `Voice`, Vosk remote | `voice({ stt: [webSpeechSTT(), websocketSTT({ url, parse })], tts: webSpeechTTS() })` (or `httpSTT({ url })`), `keyboard()` |
 | `Poke` (`bot.input('poke', …)`) | `h4b.signal({ … })`, `gui()` (`data-h4b-say`, idle re-engagement) |
-| `BotsCommands` + action tags `[•{"action":…}•]` | Registered actions + tool calls; Rasa uses `custom.h4b.action` |
+| `BotsCommands` + action tags `[•{"action":…}•]` | Registered actions + tool calls (`action.call`) for round-trips/destructive actions; [`@handsforbots/inline-actions`](./inline-actions.md) (`[[name {...}]]`, or `extract: { delimiters: ['[•', '•]'], legacyV1: true }` for legacy text-only bots) for fire-and-forget speech-synced commands; Rasa uses `custom.h4b.action` |
 | `GUIDed` (`newGuide`, `redirect_input`, Fuse.js) | `guided({ tours })` with `guided_tour` / `guided_highlight` actions and fuzzy navigation |
 | `ShowRelevantContent`, `ImageGallery` (MCP tools via prompt) | `guided({ sectionsAttribute, gallery: true })`: `show_section`, `image_gallery` |
 | `MCPHelper` (tool instructions in the prompt, `<tool>` parsing) | Native tool calling through the transport; actions describe themselves with JSON Schema |

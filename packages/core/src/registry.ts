@@ -93,6 +93,13 @@ export type InterruptPoint = {
 
 export type Interceptor<T> = (value: T) => T | null | undefined | void | Promise<T | null | undefined | void>
 
+/** Return value accepted by an interceptor for hook `K`. `stimulus.before` may expand one stimulus into several. */
+export type HookResult<K extends keyof Hooks> = K extends 'stimulus.before'
+  ? Stimulus | Stimulus[] | null | undefined | void
+  : Hooks[K] | null | undefined | void
+
+export type HookInterceptor<K extends keyof Hooks> = (value: Hooks[K]) => HookResult<K> | Promise<HookResult<K>>
+
 /** Kernel events. Packages extend it with declaration merging, like `Services`. */
 export interface Events {
   signal: Signal

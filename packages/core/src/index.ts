@@ -55,6 +55,23 @@ export {
   type SafeMediaUrlOptions,
 } from './media.js'
 export {
+  composeInline,
+  DEFAULT_MAX_INLINE_ACTIONS,
+  DEFAULT_MAX_INLINE_ARGS_DEPTH,
+  DEFAULT_MAX_INLINE_MARKER_LENGTH,
+  inlineActions,
+  isInlineAction,
+  stripInlineActions,
+  toInlineAction,
+  type ComposeInlineChunk,
+  type ComposeInlineOptions,
+  type InlineAction,
+  type InlineActionRejected,
+  type InlineActionRejectedReason,
+  type InlineActionsChunk,
+  type InlineActionsOptions,
+} from './inline-actions.js'
+export {
   cleanAttributes,
   isAttributeKey,
   isAttributeValue,
@@ -100,6 +117,8 @@ export { toJsonSchema, validate, ValidationError, type StandardSchemaV1 } from '
 export type {
   ActionInvocation,
   Events,
+  HookInterceptor,
+  HookResult,
   Hooks,
   Interceptor,
   InterruptPoint,

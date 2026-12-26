@@ -2,8 +2,10 @@ import {
   createId,
   definePlugin,
   textOf,
+  toInlineAction,
   toSourcePart,
   type Citation,
+  type InlineAction,
   type Message,
   type Part,
   type Signal,
@@ -66,6 +68,8 @@ export type ChunkResult = {
   sources?: unknown[]
   /** Citations into the streamed message's text (ADR 0014). */
   citations?: unknown[]
+  /** Inline actions positioned by UTF-16 offset in the streamed message's text (ADR 0031). */
+  inlineActions?: unknown[]
   toolCalls?: { index?: number; id?: string; name?: string; arguments?: string }[]
   stimuli?: Stimulus[]
   done?: boolean
@@ -320,12 +324,21 @@ function messageItem(item: any): Stimulus[] {
   const out: Stimulus[] = []
   const replies = item.buttons ?? item.quick_replies
   const sources = Array.isArray(item.sources) ? item.sources : []
-  if (typeof text === 'string' || item.image || replies?.length || sources.length) {
+  const rawInlineActions = Array.isArray(item.inline_actions)
+    ? item.inline_actions
+    : Array.isArray(item.inlineActions)
+      ? item.inlineActions
+      : []
+  const inlineActions = rawInlineActions
+    .map((a: unknown) => toInlineAction(a))
+    .filter((a: InlineAction | undefined): a is InlineAction => a !== undefined)
+  if (typeof text === 'string' || item.image || replies?.length || sources.length || inlineActions.length) {
     const messageId = createId('msg')
     out.push({ type: 'message.start', messageId })
     out.push(...sourceStimuli(messageId, sources))
     if (typeof text === 'string' && text) out.push({ type: 'message.delta', messageId, delta: text })
     if (Array.isArray(item.citations)) out.push({ type: 'message.citations', messageId, citations: item.citations })
+    if (inlineActions.length) out.push({ type: 'message.inline_actions', messageId, actions: inlineActions })
     if (item.image) {
       out.push({ type: 'message.part', messageId, part: { type: 'image', mimeType: 'image/*', source: { kind: 'url', url: item.image } } })
     }
@@ -372,8 +385,18 @@ export const parseChunk: ChunkParser = (data) => {
   const text = data?.delta ?? data?.content ?? data?.response ?? data?.text
   const sources = Array.isArray(data?.sources) ? data.sources : undefined
   const citations = Array.isArray(data?.citations) ? data.citations : undefined
-  if (typeof text === 'string' || sources || citations) {
-    return { ...(typeof text === 'string' ? { text } : {}), ...(sources ? { sources } : {}), ...(citations ? { citations } : {}) }
+  const inlineActions = Array.isArray(data?.inline_actions)
+    ? data.inline_actions
+    : Array.isArray(data?.inlineActions)
+      ? data.inlineActions
+      : undefined
+  if (typeof text === 'string' || sources || citations || inlineActions) {
+    return {
+      ...(typeof text === 'string' ? { text } : {}),
+      ...(sources ? { sources } : {}),
+      ...(citations ? { citations } : {}),
+      ...(inlineActions ? { inlineActions } : {}),
+    }
   }
   return { stimuli: parseResponse(data) }
 }
@@ -421,6 +444,18 @@ async function* streamStimuli(body: ReadableStream<Uint8Array>, parse: ChunkPars
           calls.set(key, entry)
         }
         if (chunk.citations) yield { type: 'message.citations', messageId, citations: chunk.citations as Citation[] }
+        if (chunk.inlineActions) {
+          const actions = chunk.inlineActions
+            .map((a) => toInlineAction(a))
+            .filter((a): a is InlineAction => a !== undefined)
+          if (actions.length) {
+            if (!started) {
+              started = true
+              yield { type: 'message.start', messageId }
+            }
+            yield { type: 'message.inline_actions', messageId, actions }
+          }
+        }
         for (const stimulus of chunk.stimuli ?? []) yield stimulus
         if (chunk.done) break outer
       }

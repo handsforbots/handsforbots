@@ -209,3 +209,41 @@ describe('idempotency key', () => {
     expect(second!.body.request_id).not.toBe(first!.body.request_id)
   })
 })
+
+describe('inline actions', () => {
+  it('parses inline_actions in JSON responses and SSE chunks, filtering malformed items', async () => {
+    const stimuli = parseResponse({
+      text: 'Olha aqui como ficou.',
+      inline_actions: [
+        { at: 5, name: 'open_gallery', args: { id: 'autotrac' } },
+        { at: -2, name: 'bad', args: {} },
+      ],
+    })
+    const inline = stimuli.find((s) => s.type === 'message.inline_actions')
+    expect(inline).toMatchObject({
+      type: 'message.inline_actions',
+      actions: [{ at: 5, name: 'open_gallery', args: { id: 'autotrac' } }],
+    })
+
+    const server = fakeServer(() =>
+      sse([
+        { delta: 'Olha aqui' },
+        { inline_actions: [{ at: 4, name: 'wink', args: {} }] },
+        '[DONE]',
+      ]),
+    )
+    const seen: unknown[] = []
+    const h4b = await createH4B({ memory: false, plugins: [http({ url: '/chat', fetch: server.fetch })] }).start()
+    h4b.on('stimulus', ({ stimulus }) => {
+      if (stimulus.type === 'message.inline_actions') seen.push(stimulus)
+    })
+    await h4b.ask('oi')
+    expect(seen).toEqual([
+      {
+        type: 'message.inline_actions',
+        messageId: expect.any(String),
+        actions: [{ at: 4, name: 'wink', args: {} }],
+      },
+    ])
+  })
+})

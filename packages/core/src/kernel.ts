@@ -1,6 +1,7 @@
 import { memory, type MemoryOptions } from '@handsforbots/memory'
 import { ActionError, ActionRegistry } from './actions.js'
 import { isCitation } from './citations.js'
+import { toInlineAction, type InlineAction } from './inline-actions.js'
 import { isMediaPart } from './media.js'
 import { ConsentManager, type ConsentControl, type ConsentOptions } from './consent.js'
 import { cleanAttributes, isAttributeKey, mergeAttributes, type AttributeValue, type ConversationAttributes, type Exposure } from './attributes.js'
@@ -12,6 +13,7 @@ import { isJsonValue, isPluginSlotKey, MAX_PLUGIN_SLOTS, type PluginSlot, type P
 import type {
   ActionInvocation,
   Events,
+  HookInterceptor,
   InterruptPoint,
   Hooks,
   Interceptor,
@@ -165,7 +167,7 @@ export class H4B {
   private bus: EventBus<Events>
   private services = new Map<keyof Services, { service: unknown; by: string }>()
   private mounted = new Map<Plugin<any>, { ctx: PluginContext; inject: (keyof Services)[] }>()
-  private interceptors = new Map<keyof Hooks, { fn: Interceptor<any>; priority: number }[]>()
+  private interceptors = new Map<keyof Hooks, { fn: (...args: any[]) => any; priority: number }[]>()
   private matchers: Matcher[] = []
   private captures: { handler: CaptureHandler; accepts?: CaptureOptions['accepts'] }[] = []
   private contextSignals = new Map<string, Signal>()
@@ -519,7 +521,7 @@ export class H4B {
    * Registers an interceptor. Interceptors are awaited in priority order (lower
    * first) and may be sync or async.
    */
-  intercept<K extends keyof Hooks>(hook: K, interceptor: Interceptor<Hooks[K]>, priority = 0): () => void {
+  intercept<K extends keyof Hooks>(hook: K, interceptor: HookInterceptor<K>, priority = 0): () => void {
     const entry = { fn: interceptor, priority }
     const list = [...(this.interceptors.get(hook) ?? []), entry].sort((a, b) => a.priority - b.priority)
     this.interceptors.set(hook, list)
@@ -1415,14 +1417,31 @@ export class H4B {
     )
   }
 
-  /** Runs `stimulus.before` interceptors, then applies the stimulus. */
+  /** Runs `stimulus.before` interceptors (which may expand one stimulus into several), then applies each stimulus. */
   private async deliver(turnId: string, stimulus: Stimulus, round: RoundState) {
-    const accepted = this.hasInterceptors('stimulus.before') ? await this.runHooks('stimulus.before', stimulus) : stimulus
-    if (accepted) this.applyStimulus(turnId, accepted, round)
+    if (!this.hasInterceptors('stimulus.before')) {
+      this.applyStimulus(turnId, stimulus, round)
+      return
+    }
+    let items: Stimulus[] = [stimulus]
+    for (const { fn } of this.interceptors.get('stimulus.before') ?? []) {
+      const next: Stimulus[] = []
+      for (const item of items) {
+        const result = await fn(item)
+        if (result === null) continue
+        if (result === undefined) next.push(item)
+        else if (Array.isArray(result)) next.push(...result)
+        else next.push(result as Stimulus)
+      }
+      items = next
+      if (items.length === 0) return
+    }
+    for (const item of items) this.applyStimulus(turnId, item, round)
   }
 
   private applyStimulus(turnId: string, stimulus: Stimulus, round: RoundState) {
     const conversation = this.conversation
+    let outgoing: Stimulus = stimulus
     switch (stimulus.type) {
       case 'message.start':
         this.resolveAssistantMessageId(round, stimulus.messageId)
@@ -1466,6 +1485,22 @@ export class H4B {
           const text = m.parts[index] as TextPart
           return { ...m, parts: m.parts.with(index, { ...text, citations: [...(text.citations ?? []), ...citations] }) }
         })
+        break
+      }
+      case 'message.inline_actions': {
+        const id = this.resolveAssistantMessageId(round, stimulus.messageId)
+        if ((conversation.find(id) as AssistantMessage).interrupted) return
+        const raw = Array.isArray(stimulus.actions) ? stimulus.actions : []
+        const actions: InlineAction[] = []
+        for (const item of raw) {
+          const clean = toInlineAction(item)
+          if (clean) actions.push(clean)
+        }
+        if (actions.length !== raw.length) {
+          this.emit('error', { error: new Error('Malformed inline actions were dropped.'), source: 'message.inline_actions' })
+        }
+        if (!actions.length) return
+        outgoing = { type: 'message.inline_actions', messageId: id, actions }
         break
       }
       case 'message.end': {
@@ -1555,9 +1590,9 @@ export class H4B {
       this.current.output = true
     }
     const emitted =
-      'messageId' in stimulus && typeof stimulus.messageId === 'string'
-        ? { ...stimulus, messageId: round.redirectedMessageIds.get(stimulus.messageId) ?? stimulus.messageId }
-        : stimulus
+      'messageId' in outgoing && typeof outgoing.messageId === 'string'
+        ? { ...outgoing, messageId: round.redirectedMessageIds.get(outgoing.messageId) ?? outgoing.messageId }
+        : outgoing
     this.emit('stimulus', { turnId, stimulus: emitted })
   }
 

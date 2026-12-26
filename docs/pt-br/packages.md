@@ -347,6 +347,19 @@ Categorias de apresentação com vocabulário fechado às quais a página reage:
 
 - **Por exemplo:** um avatar que fica confuso depois de mal-entendidos repetidos; um fundo que acompanha o assunto; uma borda vermelha quando um atendimento fica urgente.
 
+### `@handsforbots/inline-actions`
+
+Ações *fire-and-forget* embutidas no texto em stream do assistente (`[[wink]]`, `[[open_gallery {"id":"autotrac"}]]`), validadas pelo `ActionRegistry` (bloqueando `destructive` / `confirm: 'always'`), sincronizadas palavra por palavra com `@handsforbots/voice` e `@handsforbots/captions` (cancelando pendentes em interrupção) e com extração opcional no cliente para chatbots legados só-texto.
+
+- **Precisa de:** `@handsforbots/core`.
+- **Instalação:**
+
+  ```bash
+  npm install @handsforbots/inline-actions@alpha @handsforbots/core@alpha
+  ```
+
+- **Por exemplo:** um personagem 3D piscando na palavra exata de uma piada; abrir a galeria de um projeto exatamente quando o bot diz *"olha aqui como ficou"*; evoluir um chatbot legado só-texto sem tool calling.
+
 ### `@handsforbots/captions`
 
 Legendas palavra por palavra e cadência de leitura: acompanha a voz do bot quando ela fala (`voice.word`), ou conduz as respostas em texto com uma cadência suave quando não há voz ou ela está desligada. Traz a cadência headless (`@handsforbots/captions/cadence`) e um renderizador pronto com o elemento `<h4b-caption>` (`@handsforbots/captions/element`) nos modos `karaoke` e `reveal` (balão de fala).

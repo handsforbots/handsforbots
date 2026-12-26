@@ -290,6 +290,24 @@ importers:
         specifier: ~31.0.1
         version: 31.0.1
 
+  packages/inline-actions:
+    devDependencies:
+      '@handsforbots/captions':
+        specifier: workspace:^
+        version: link:../captions
+      '@handsforbots/core':
+        specifier: workspace:^
+        version: link:../core
+      '@handsforbots/transport-agui':
+        specifier: workspace:^
+        version: link:../transport-agui
+      '@handsforbots/transport-http':
+        specifier: workspace:^
+        version: link:../transport-http
+      '@handsforbots/voice':
+        specifier: workspace:^
+        version: link:../voice
+
   packages/inputs:
     devDependencies:
       '@handsforbots/core':

@@ -1,7 +1,7 @@
 import type { H4B } from './kernel.js'
 import type { PluginSlot, PluginSlotOptions } from './plugin-state.js'
 import type { StandardSchemaV1 } from './standard-schema.js'
-import type { Events, Hooks, Interceptor, Services } from './registry.js'
+import type { Events, HookInterceptor, Hooks, Services } from './registry.js'
 import type { ActionDefinition, CaptureHandler, CaptureOptions, Matcher, Signal, SignalInput } from './types.js'
 
 export const API_VERSION = 2
@@ -92,7 +92,7 @@ export class PluginContext {
   }
 
   /** Awaited interception point (sync or async) that can transform or veto. */
-  intercept<K extends keyof Hooks>(hook: K, interceptor: Interceptor<Hooks[K]>, priority?: number): () => void {
+  intercept<K extends keyof Hooks>(hook: K, interceptor: HookInterceptor<K>, priority?: number): () => void {
     return this.track(this.app.intercept(hook, interceptor, priority))
   }
 

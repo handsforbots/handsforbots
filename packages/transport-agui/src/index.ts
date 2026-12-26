@@ -9,8 +9,10 @@ import {
   createId,
   definePlugin,
   textOf,
+  toInlineAction,
   toMediaPart,
   toSourcePart,
+  type InlineAction,
   type Message,
   type Part,
   type Signal,
@@ -81,6 +83,8 @@ export const CUSTOM_EVENTS = {
   citations: 'h4b.citations',
   /** `{ messageId?, media: MediaPart[] }` → one `message.part` per media item (ADR 0030). */
   media: 'h4b.media',
+  /** `{ messageId?, actions: InlineAction[] }` → `message.inline_actions` (ADR 0031). */
+  inlineActions: 'h4b.inline.actions',
 } as const
 
 /** AG-UI `activityType` emitted by `@ag-ui/a2ui-middleware` for A2UI surfaces. */
@@ -494,6 +498,12 @@ export function createEventMapper(): (event: BaseEvent) => Stimulus[] {
             const part = toMediaPart(item)
             return part ? [{ type: 'message.part', messageId, part }] : []
           })
+        }
+        if (event.name === CUSTOM_EVENTS.inlineActions) {
+          const messageId = targetOf(event.value)
+          const raw: unknown[] = Array.isArray(event.value?.actions) ? event.value.actions : []
+          const actions = raw.map((item) => toInlineAction(item)).filter((a): a is InlineAction => a !== undefined)
+          return actions.length ? [{ type: 'message.inline_actions', messageId, actions }] : []
         }
         return [{ type: 'custom', name: event.name, value: event.value }]
       case 'RUN_ERROR': {

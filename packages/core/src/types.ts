@@ -1,4 +1,5 @@
 import type { ConversationAttributes } from './attributes.js'
+import type { InlineAction } from './inline-actions.js'
 import type { StandardSchemaV1 } from './standard-schema.js'
 
 /* -------------------------------------------------------------------------- */
@@ -227,6 +228,8 @@ export type Stimulus =
   | { type: 'message.part'; messageId: string; part: Part }
   /** Adds citations to the message's last text part; positions are into that part (ADR 0014). */
   | { type: 'message.citations'; messageId: string; citations: Citation[] }
+  /** Fire-and-forget inline actions extracted from assistant speech, positioned by UTF-16 offset (ADR 0031). */
+  | { type: 'message.inline_actions'; messageId: string; actions: InlineAction[] }
   | { type: 'message.end'; messageId: string }
   /** The backend asks the client to run a registered action (frontend tool). */
   | { type: 'action.call'; callId: string; name: string; args: unknown; messageId?: string }

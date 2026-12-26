@@ -42,6 +42,7 @@ The docs give ideas per package. They are illustrations, not the supported cases
 | `mcp-apps` | `mcpAppRenderer({ allowTools?, allowMessages?, allowModelContext?, allowForms?, allowDomains?, confirmLink? })`, `mountMcpApp(h4b, props, opts)`, `unmountMcpApp` | `core` | — | Host for MCP Apps (`ui://`) in sandboxed iframes |
 | `a2ui` | `a2ui({ catalogs?, allowActions?, reportDataModel?, reportCapabilities? })`, `A2UIService` (`processor`, `getState`, `getSurface`, `subscribe`, `process`, `dispatchAction`, `deleteSurface`) | `core` | `@a2ui/web_core` | Headless A2UI 1.0 surface host, leaving rendering to the host app |
 | `cues` | `cues({ channels, rules?, classify?, report?, action?, sync? })`; `/server`: `readCuesState` | `core` | — | Closed-vocabulary presentation states |
+| `inline-actions` | `inlineActionsPlugin({ allow?, maxPerMessage?, sync?, extract? })` (with `inlineActions`, `stripInlineActions`, `composeInline` in `core`) | `core` | — | Fire-and-forget inline actions in speech, synced word-by-word with `voice` / `captions` and optional client extraction for legacy bots |
 | `captions` | `captions({ scope?, follow?, pace?, cutOnInterrupt? })`, `createCadence` (`/cadence`), `renderCaption` & `<h4b-caption>` (`/element`) | `core` | `voice`, `widget`, `react`, `vue` | Word-by-word captions and reading cadence (with or without voice); headless store, per-message `forMessage()`, renderer and custom element |
 | `conversation-state` | `conversationState({...})`, `httpStateUpdater`; `/server`: `readConversationState` (typed with `defineSections`), `conversationStatePatch`, `stateUpdateSchema`, `conversationStateSchema`, `conversationStatePrompt` | `core` | — | Checked, sourced conversation state |
 | `memory` | `memory({...})`, `httpSummarizer`, `localSummary`, `groupTurns` | `core` | — | Turns sent and kept, compaction (mounted by default) |
@@ -57,6 +58,6 @@ The docs give ideas per package. They are illustrations, not the supported cases
 
 1. Always `core` + one transport (or `copilotkit`, which brings its own). Which transport: the backend decides — see the `handsforbots-integrations` skill.
 2. UI: the `widget` for a ready window; `react`/`vue` for the project's own components; `copilotkit` or `assistant-ui` when the project already uses them. Don't add the widget to an app that draws its own chat.
-3. Capabilities only when the task asks for them: `voice` (+ `keyboard`, `captions`), `menu`, `inputs`, `guided`, `expose-webmcp`, `mcp-apps`, `cues`.
+3. Capabilities only when the task asks for them: `voice` (+ `keyboard`, `captions`), `menu`, `inputs`, `guided`, `expose-webmcp`, `mcp-apps`, `cues`, `inline-actions`.
 4. Infrastructure on purpose: storage and tabs (skill `handsforbots-persistence`), consent (skill `handsforbots-consent`), `observability`, `conversation-state`. `memory` is already on.
 5. Every plugin goes in `createH4B({ plugins: [...] })`; each service has one provider, so never two transports or two storages.

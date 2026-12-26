@@ -195,4 +195,5 @@ Two switches, each one on or off: focus when the screen loads, and focus when th
 - [ ] Memory, storage, retention and tabs chosen on purpose (skill `handsforbots-persistence`).
 - [ ] If the site has a consent tool: `createH4B({ consent })` wired to it (skill `handsforbots-consent`).
 - [ ] If the backend sends sources: markers removed before sending (`inlineCitations`), URLs absolute http(s) or `#anchors` only (relative paths are dropped), titles and excerpts rendered as text.
+- [ ] If using inline actions in speech (`@handsforbots/inline-actions`): keep `allow`/`known` narrow, never rely on inline actions for `destructive` or round-trip calls (use `action.call`), and use `composeInline()` when combining with `inlineMedia` and `inlineCitations` so UTF-16 offsets stay exact.
 - [ ] Tested with a scripted transport (`@handsforbots/testkit` or an inline `Transport`) and, in the browser, with a reload mid-conversation if `storage-local` is used.

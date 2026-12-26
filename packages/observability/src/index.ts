@@ -187,6 +187,41 @@ function attach(
     }),
     onPlugin('cue.changed', (cue) => record('cue.changed', includeContent ? cue : sanitizeCuePayload(cue))),
     onPlugin('cue.repeat', (cue) => record('cue.repeat', includeContent ? cue : sanitizeCuePayload(cue))),
+    onPlugin('inline-action.invoked', (payload) =>
+      record(
+        'inline-action.invoked',
+        includeContent
+          ? payload
+          : {
+              messageId: payload.messageId,
+              name: payload.name,
+              at: payload.at,
+              callId: payload.callId,
+              ...(payload.error ? { hasError: true } : {}),
+            },
+      ),
+    ),
+    onPlugin('inline-action.rejected', (payload) =>
+      record(
+        'inline-action.rejected',
+        includeContent
+          ? payload
+          : {
+              messageId: payload.messageId,
+              ...(payload.name ? { name: payload.name } : {}),
+              at: payload.at,
+              reason: payload.reason,
+            },
+      ),
+    ),
+    onPlugin('inline-action.cancelled', (payload) =>
+      record('inline-action.cancelled', {
+        messageId: payload.messageId,
+        name: payload.name,
+        at: payload.at,
+        reason: payload.reason,
+      }),
+    ),
     // Noise check: the report's numbers and verdict (no audio), and what the voice did.
     onPlugin('voice.noise', ({ report, action }) => {
       const r = (report ?? {}) as Record<string, unknown>

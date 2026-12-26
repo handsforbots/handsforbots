@@ -494,3 +494,33 @@ describe('A2UI activity events', () => {
     expect(map(delta)).toEqual([{ type: 'custom', name: 'agui.ACTIVITY_DELTA', value: delta }])
   })
 })
+
+describe('CUSTOM h4b.inline.actions', () => {
+  it('maps h4b.inline.actions to message.inline_actions, defaulting to the last seen message and filtering invalid items', () => {
+    const map = createEventMapper()
+    map(ev(EventType.TEXT_MESSAGE_START, { messageId: 'm1', role: 'assistant' }))
+    const out = map(
+      ev(EventType.CUSTOM, {
+        name: CUSTOM_EVENTS.inlineActions,
+        value: {
+          actions: [
+            { at: 0, name: 'wink', args: {} },
+            { at: 12, name: 'open_gallery', args: { id: 'autotrac' } },
+            { at: -1, name: 'bad', args: {} },
+            { at: 5, name: 'bad name!', args: {} },
+          ],
+        },
+      }),
+    )
+    expect(out).toEqual([
+      {
+        type: 'message.inline_actions',
+        messageId: 'm1',
+        actions: [
+          { at: 0, name: 'wink', args: {} },
+          { at: 12, name: 'open_gallery', args: { id: 'autotrac' } },
+        ],
+      },
+    ])
+  })
+})
