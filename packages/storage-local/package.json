@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@handsforbots/core": "workspace:^",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "@handsforbots/testkit": "workspace:^"
   }
 }

@@ -55,7 +55,7 @@
     "@handsforbots/menu": "workspace:^",
     "@handsforbots/voice": "workspace:^",
     "fast-check": "^4.10.2",
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.3.0"
   },
   "peerDependenciesMeta": {}
 }
