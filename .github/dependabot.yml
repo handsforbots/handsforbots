@@ -18,6 +18,17 @@ updates:
       runtime:
         dependency-type: production
         update-types: [minor, patch]
+    ignore:
+      # Vitest 5.1.2 fails reading jsdom 31.3.0 Blob bytes (TypeError in assistant-ui images test).
+      - dependency-name: jsdom
+        versions: ['31.3.0']
+      # @a2ui/web_core 0.18.0 uses Zod 3 classes (e.g. instanceof checks) that crash on import
+      # under the Zod 4 security override in pnpm-workspace.yaml.
+      - dependency-name: '@a2ui/web_core'
+        versions: ['0.18.0']
+      # @copilotkit/react-core pins rxjs 7.8.1; two copies of rxjs fail tsc on AbstractAgent.
+      - dependency-name: rxjs
+        versions: ['7.8.2']
     commit-message:
       prefix: chore
       include: scope

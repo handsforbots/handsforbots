@@ -1,7 +1,7 @@
 {
   "name": "@handsforbots/transport-agui",
   "version": "2.0.0-alpha.12",
-  "description": "Transport (pick one). Connects Hands for Bots to an AG-UI agent (LangGraph, Mastra, PydanticAI, CopilotKit runtime\u2026).",
+  "description": "Transport (pick one). Connects Hands for Bots to an AG-UI agent (LangGraph, Mastra, PydanticAI, CopilotKit runtime…).",
   "keywords": [
     "handsforbots",
     "h4b",
@@ -47,11 +47,11 @@
     "@handsforbots/core": "workspace:^"
   },
   "dependencies": {
-    "@ag-ui/core": "^1.0.4"
+    "@ag-ui/core": "^1.0.5"
   },
   "devDependencies": {
-    "@ag-ui/client": "^1.0.4",
-    "@ag-ui/encoder": "^1.0.4",
+    "@ag-ui/client": "^1.0.5",
+    "@ag-ui/encoder": "^1.0.5",
     "@handsforbots/core": "workspace:^",
     "@handsforbots/testkit": "workspace:^",
     "zod": "^4.6.6"
