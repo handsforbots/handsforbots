@@ -517,6 +517,8 @@ Em 2026-12-10 ([ADR 0029](./docs/adr/0029-nucleo-fora-do-navegador.md)): o core 
 
 Em 2026-12-10, no mesmo app: o `menu` lê valores ditos numa frase (`slots` depois de palavras-chave, em qualquer ordem, com `trigger` opcional e tipos `number`, `money`, `quantity`, `flag`, `enum`; números por extenso em pt, es e en) e tem conjuntos de comandos por tela, desligados até `enable(nome)`. É gramática, não modelo: frase que não cabe inteira não casa e, com `unmatched: 'drop'`, termina em silêncio. Referências em `docs/*/references.md` § Valores ditos numa frase.
 
+Em 2026-12-25 ([ADR 0030](./docs/adr/0030-midia-nas-mensagens.md)): mídia nas mensagens do assistente seguindo o mesmo modelo de fontes e citações. `MediaPart` ganhou `id?`, `alt?`, `caption?`, `width?` e `height?`; partes de mídia com o mesmo `id` substituem-se no lugar e não quebram a `TextPart` em streaming. Novos helpers no core: `mediaOf`, `isMediaPart`, `toMediaPart`, `safeMediaUrl` (http(s) absoluta sem credenciais nem `#âncora`, com `hosts`) e `inlineMedia` / `stripInlineMedia` (remove marcadores `[m1]` e descarta alucinados fora do allowlist sem vazar para a UI). Novo evento AG-UI `CUSTOM_EVENTS.media = 'h4b.media'` (`{ messageId?, media }`), e o `widget` renderiza `alt`, dimensões, `<figcaption>` em texto puro e atualização no lugar por `id`.
+
 ### Prioritário: revisão de XSS
 
 Antes da 1.0, revisar o H4B contra XSS, de ponta a ponta. A cripto do `storage-local` só limita o tempo em que a conversa fica legível; um script injetado na página lê o cookie da chave (não pode ser `HttpOnly`, o JavaScript precisa dela), chama o `backendKey` com as credenciais da sessão e lê `h4b.messages` em memória. Pontos a revisar:

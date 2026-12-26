@@ -361,9 +361,21 @@ export function safeSourceUrl(url: string | undefined, options: SafeSourceUrlOpt
   if (typeof url !== 'string') return undefined
   const value = url.trim()
   if (/^#[^\s#]+$/.test(value)) return value
+  return safeHttpUrl(value, options)
+}
+
+/**
+ * An absolute `http:` or `https:` URL without credentials (and on an allowed
+ * host, if `hosts` is given). Anything else — relative paths, `#anchors`,
+ * other schemes, or a runtime whose `URL` throws on reading its parts — gives
+ * `undefined`.
+ */
+export function safeHttpUrl(url: string | undefined, options: SafeSourceUrlOptions = {}): string | undefined {
+  if (typeof url !== 'string') return undefined
+  const value = url.trim()
   if (!/^https?:\/\//i.test(value)) return undefined
   // Inside the try: some runtimes' URL throws on reading the parts (React
-  // Native without a polyfill), and then the source has no URL.
+  // Native without a polyfill), and then the link/media is dropped.
   try {
     const parsed = new URL(value)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined

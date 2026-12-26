@@ -2,11 +2,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { EventType, type BaseEvent, type RunAgentInput } from '@ag-ui/core'
 import { EventEncoder } from '@ag-ui/encoder'
-import { createH4B, textOf, type Message } from '@handsforbots/core'
+import { createH4B, mediaOf, textOf, type Message } from '@handsforbots/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   A2UI_ACTIVITY_TYPE,
   agui,
+  CUSTOM_EVENTS,
   createEventMapper,
   toAguiMessages,
   type AguiRunner,
@@ -151,6 +152,76 @@ describe('sources and citations', () => {
       },
     ]
     expect(await toAguiMessages(messages)).toEqual([{ id: 'a1', role: 'assistant', content: 'Autotrac rastreia.' }])
+  })
+})
+
+describe('media (h4b.media)', () => {
+  const pic = {
+    type: 'image' as const,
+    id: 'm1',
+    mimeType: 'image/png',
+    source: { kind: 'url' as const, url: 'https://cdn.example.com/chart.png' },
+    alt: 'Fleet chart',
+    caption: 'Q4 deliveries',
+    width: 800,
+    height: 450,
+  }
+
+  it('exposes CUSTOM_EVENTS.media and maps h4b.media to message.part stimuli', () => {
+    expect(CUSTOM_EVENTS.media).toBe('h4b.media')
+    const map = createEventMapper()
+    const out = [
+      ev(EventType.CUSTOM, {
+        name: CUSTOM_EVENTS.media,
+        value: { messageId: 'm', media: [pic, { type: 'image', mimeType: 'image/jpeg', source: { kind: 'url', url: 'https://cdn.example.com/2.jpg' }, extra: 1 }, { type: 'image' }] },
+      }),
+      ev(EventType.TEXT_MESSAGE_START, { messageId: 'm', role: 'assistant' }),
+      ev(EventType.TEXT_MESSAGE_CONTENT, { messageId: 'm', delta: 'Veja o gráfico.' }),
+      ev(EventType.CUSTOM, {
+        name: CUSTOM_EVENTS.media,
+        value: { media: [{ type: 'video', id: 'm3', mimeType: 'video/mp4', source: { kind: 'url', url: 'https://cdn.example.com/clip.mp4' } }] },
+      }),
+      ev(EventType.TEXT_MESSAGE_END, { messageId: 'm' }),
+    ].flatMap(map)
+
+    expect(out).toEqual([
+      { type: 'message.part', messageId: 'm', part: pic },
+      { type: 'message.part', messageId: 'm', part: { type: 'image', mimeType: 'image/jpeg', source: { kind: 'url', url: 'https://cdn.example.com/2.jpg' } } },
+      { type: 'message.start', messageId: 'm' },
+      { type: 'message.delta', messageId: 'm', delta: 'Veja o gráfico.' },
+      { type: 'message.part', messageId: 'm', part: { type: 'video', id: 'm3', mimeType: 'video/mp4', source: { kind: 'url', url: 'https://cdn.example.com/clip.mp4' } } },
+      { type: 'message.end', messageId: 'm' },
+    ])
+  })
+
+  it('stores h4b.media in the assistant message and snapshot, deduplicates by id, and does not send assistant media back', async () => {
+    let seq = 0
+    const agent = runner(() => {
+      const id = `a${++seq}`
+      return [
+        ev(EventType.TEXT_MESSAGE_START, { messageId: id, role: 'assistant' }),
+        ev(EventType.TEXT_MESSAGE_CONTENT, { messageId: id, delta: 'Aqui está.' }),
+        ev(EventType.CUSTOM, { name: CUSTOM_EVENTS.media, value: { media: [pic] } }),
+        ev(EventType.CUSTOM, { name: CUSTOM_EVENTS.media, value: { messageId: id, media: [{ ...pic, caption: 'Updated Q4' }] } }),
+        ev(EventType.TEXT_MESSAGE_END, { messageId: id }),
+        ev(EventType.RUN_FINISHED, { threadId: 't', runId: `r${seq}` }),
+      ]
+    })
+    const h4b = createH4B({ plugins: [agui({ agent })] })
+    await h4b.start()
+    try {
+      await h4b.ask('me mostra o gráfico')
+      const assistant = h4b.messages.find((m) => m.role === 'assistant')!
+      expect(textOf(assistant)).toBe('Aqui está.')
+      expect(mediaOf(assistant)).toEqual([{ ...pic, caption: 'Updated Q4' }])
+      expect(mediaOf(h4b.conversation.snapshot().messages[1]!)).toEqual([{ ...pic, caption: 'Updated Q4' }])
+
+      await h4b.ask('próximo')
+      const secondRunAssistant = agent.inputs[1]!.messages.find((m) => m.role === 'assistant')
+      expect(secondRunAssistant).toEqual({ id: assistant.id, role: 'assistant', content: 'Aqui está.' })
+    } finally {
+      await h4b.stop()
+    }
   })
 })
 

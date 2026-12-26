@@ -165,8 +165,16 @@ function parsePart(value: unknown): value is Part {
     case 'image':
     case 'audio':
     case 'video':
-    case 'file':
-      return typeof raw.mimeType === 'string' && isSnapshotMediaSource(raw.source)
+    case 'file': {
+      if (typeof raw.mimeType !== 'string' || !isSnapshotMediaSource(raw.source)) return false
+      if (raw.id !== undefined && (typeof raw.id !== 'string' || !raw.id)) return false
+      if (raw.name !== undefined && typeof raw.name !== 'string') return false
+      if (raw.alt !== undefined && typeof raw.alt !== 'string') return false
+      if (raw.caption !== undefined && typeof raw.caption !== 'string') return false
+      if (raw.width !== undefined && (typeof raw.width !== 'number' || !Number.isFinite(raw.width) || raw.width <= 0)) return false
+      if (raw.height !== undefined && (typeof raw.height !== 'number' || !Number.isFinite(raw.height) || raw.height <= 0)) return false
+      return true
+    }
     default: {
       const _never: never = raw.type as never
       return _never

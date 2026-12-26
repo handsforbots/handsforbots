@@ -47,6 +47,7 @@ Backend side (`RunAgentInput`): `messages` (with tool calls and `tool` results),
 | `h4b.ui.surface` | `{ surfaceId?, kind?, op?, component?, payload?, slot?, messageId? }` | `ui.surface` |
 | `h4b.sources` | `{ messageId?, sources: [...] }` | sources of the message |
 | `h4b.citations` | `{ messageId?, citations }` | citations into its text |
+| `h4b.media` | `{ messageId?, media: MediaPart[] }` | media parts of the message (`id?`, `alt?`, `caption?`, `width?`, `height?`) |
 
 Reading it on the backend, from `@handsforbots/transport-agui/server` (no browser, core or `@ag-ui/*` imports):
 

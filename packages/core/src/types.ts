@@ -19,9 +19,19 @@ export type TextPart = {
 }
 export type MediaPart = {
   type: 'image' | 'audio' | 'video' | 'file'
+  /** Unique within the message; when set, another media part with the same `id` replaces it in place. */
+  id?: string
   mimeType: string
   source: MediaSource
   name?: string
+  /** Accessible description for images and visual media. Plain text, never HTML. */
+  alt?: string
+  /** Optional caption shown with the media. Plain text, never HTML. */
+  caption?: string
+  /** Intrinsic width in pixels (avoids layout shift). */
+  width?: number
+  /** Intrinsic height in pixels (avoids layout shift). */
+  height?: number
 }
 /** Structured data: sensor readings, GUI events, quick replies, etc. */
 export type DataPart = { type: 'data'; name: string; value: unknown }
@@ -213,7 +223,7 @@ export type SurfacePartValue = {
 export type Stimulus =
   | { type: 'message.start'; messageId: string }
   | { type: 'message.delta'; messageId: string; delta: string }
-  /** Adds a part. A `source` part replaces the one with the same `id` in the message. */
+  /** Adds a part. A `source` part, or a media part with `id`, replaces the one with the same `id` in the message. */
   | { type: 'message.part'; messageId: string; part: Part }
   /** Adds citations to the message's last text part; positions are into that part (ADR 0014). */
   | { type: 'message.citations'; messageId: string; citations: Citation[] }

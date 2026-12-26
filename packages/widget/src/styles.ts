@@ -118,7 +118,10 @@ header button[hidden] { display: none; }
 .msg a { color: inherit; }
 .msg.user { align-self: flex-end; background: var(--h4b-primary); color: white; border-bottom-right-radius: 4px; }
 .msg.assistant { align-self: flex-start; background: var(--h4b-bg); border: 1px solid var(--h4b-border); border-bottom-left-radius: 4px; }
-.msg img { display: block; max-width: 100%; border-radius: 10px; margin-top: 4px; }
+.msg img { display: block; max-width: 100%; height: auto; border-radius: 10px; margin-top: 4px; }
+.msg .media-figure { margin: 4px 0 0; }
+.msg .media-figure img { margin-top: 0; }
+.msg .media-figure figcaption { margin-top: 4px; font-size: .85em; color: var(--h4b-muted); }
 .msg.streaming::after { content: '▍'; animation: blink 1s steps(2) infinite; opacity: .6; }
 .msg.interrupted::after { content: ' …'; opacity: .6; }
 .msg .cite { line-height: 0; margin-left: 1px; }

@@ -1,4 +1,5 @@
-import type { MediaPart, Message, Part, Retention, SessionSnapshot } from './types.js'
+import { isMediaPart } from './media.js'
+import type { Message, Part, Retention, SessionSnapshot } from './types.js'
 
 /** Concatenated text of a message or a list of parts. */
 export function textOf(source: Message | Part[]): string {
@@ -32,14 +33,25 @@ export function storableSnapshot(snapshot: SessionSnapshot): SessionSnapshot {
   return { ...snapshot, messages: snapshot.messages.map(withoutBlobs) }
 }
 
-const isMedia = (p: Part): p is MediaPart => p.type === 'image' || p.type === 'audio' || p.type === 'video' || p.type === 'file'
-
 function withoutBlobs(message: Message): Message {
   if (message.role === 'tool') return message
-  if (!message.parts.some((p) => isMedia(p) && p.source.kind === 'blob')) return message
+  if (!message.parts.some((p) => isMediaPart(p) && p.source.kind === 'blob')) return message
   const parts: Part[] = message.parts.map((p) =>
-    isMedia(p) && p.source.kind === 'blob'
-      ? { type: 'data', name: 'omitted_media', value: { type: p.type, mimeType: p.mimeType, name: p.name } }
+    isMediaPart(p) && p.source.kind === 'blob'
+      ? {
+          type: 'data',
+          name: 'omitted_media',
+          value: {
+            type: p.type,
+            mimeType: p.mimeType,
+            name: p.name,
+            ...(p.id !== undefined ? { id: p.id } : {}),
+            ...(p.alt !== undefined ? { alt: p.alt } : {}),
+            ...(p.caption !== undefined ? { caption: p.caption } : {}),
+            ...(p.width !== undefined ? { width: p.width } : {}),
+            ...(p.height !== undefined ? { height: p.height } : {}),
+          },
+        }
       : p,
   )
   return { ...message, parts } as Message

@@ -9,6 +9,7 @@ import {
   createId,
   definePlugin,
   textOf,
+  toMediaPart,
   toSourcePart,
   type Message,
   type Part,
@@ -78,6 +79,8 @@ export const CUSTOM_EVENTS = {
   sources: 'h4b.sources',
   /** `{ messageId?, citations: Citation[] }` → `message.citations` (ADR 0014). */
   citations: 'h4b.citations',
+  /** `{ messageId?, media: MediaPart[] }` → one `message.part` per media item (ADR 0030). */
+  media: 'h4b.media',
 } as const
 
 /** AG-UI `activityType` emitted by `@ag-ui/a2ui-middleware` for A2UI surfaces. */
@@ -483,6 +486,14 @@ export function createEventMapper(): (event: BaseEvent) => Stimulus[] {
         if (event.name === CUSTOM_EVENTS.citations) {
           const citations = Array.isArray(event.value?.citations) ? event.value.citations : []
           return [{ type: 'message.citations', messageId: targetOf(event.value), citations }]
+        }
+        if (event.name === CUSTOM_EVENTS.media) {
+          const messageId = targetOf(event.value)
+          const items: unknown[] = Array.isArray(event.value?.media) ? event.value.media : []
+          return items.flatMap((item): Stimulus[] => {
+            const part = toMediaPart(item)
+            return part ? [{ type: 'message.part', messageId, part }] : []
+          })
         }
         return [{ type: 'custom', name: event.name, value: event.value }]
       case 'RUN_ERROR': {

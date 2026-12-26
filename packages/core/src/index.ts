@@ -44,6 +44,17 @@ export {
   type SourceView,
 } from './citations.js'
 export {
+  inlineMedia,
+  isMediaPart,
+  mediaOf,
+  safeMediaUrl,
+  stripInlineMedia,
+  toMediaPart,
+  type InlineMediaChunk,
+  type InlineMediaOptions,
+  type SafeMediaUrlOptions,
+} from './media.js'
+export {
   cleanAttributes,
   isAttributeKey,
   isAttributeValue,

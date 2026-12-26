@@ -1,5 +1,6 @@
 import { cleanAttributes, EMPTY_ATTRIBUTES, type ConversationAttributes } from './attributes.js'
 import { createId } from './id.js'
+import { isMediaPart } from './media.js'
 import { applyPatch } from './patch.js'
 import {
   cleanPluginStates,
@@ -199,15 +200,15 @@ export class Conversation {
   }
 
   /**
-   * Appends to the last text part. `source` parts do not break the text: a
-   * delta after them continues the text before them, so citation positions
-   * stay within one part (ADR 0014).
+   * Appends to the last text part. `source` and media parts do not break the
+   * text: a delta after them continues the text before them, so citation
+   * positions stay within one part (ADR 0014, ADR 0030).
    */
   appendText(messageId: string, delta: string) {
     this.update<AssistantMessage>(messageId, (message) => {
       const parts = [...message.parts]
       let index = parts.length - 1
-      while (index >= 0 && parts[index]!.type === 'source') index--
+      while (index >= 0 && (parts[index]!.type === 'source' || isMediaPart(parts[index]!))) index--
       const last = parts[index]
       if (last?.type === 'text') parts[index] = { ...last, text: last.text + delta }
       else parts.push({ type: 'text', text: delta })

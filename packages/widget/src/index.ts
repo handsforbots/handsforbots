@@ -243,7 +243,7 @@ export class H4BChatElement extends BaseElement {
     privacy: HTMLElement
   }
   private rendered = new Map<string, { message: Message; element: HTMLElement }>()
-  private renderedPartKeys = new Set<string>()
+  private renderedImages = new Map<string, { part: MediaPart; element?: HTMLElement }>()
   private renderedSurfaces = new Map<string, { value: SurfacePartValue; element?: HTMLElement }>()
   private renderCoalesce = false
   private revealQueue: HTMLElement[] = []
@@ -339,7 +339,7 @@ export class H4BChatElement extends BaseElement {
     clearTimeout(this.revealTimer)
     clearTimeout(this.statusTimer)
     this.rendered.clear()
-    this.renderedPartKeys.clear()
+    this.renderedImages.clear()
     this.renderedSurfaces.clear()
     this.revealQueue = []
     this.initialRender = true
@@ -586,8 +586,8 @@ export class H4BChatElement extends BaseElement {
       if (!seen.has(id)) {
         entry.element.remove()
         this.rendered.delete(id)
-        for (const key of this.renderedPartKeys) {
-          if (key.startsWith(`${id}:`)) this.renderedPartKeys.delete(key)
+        for (const key of this.renderedImages.keys()) {
+          if (key.startsWith(`${id}:`)) this.renderedImages.delete(key)
         }
         for (const key of this.renderedSurfaces.keys()) {
           if (key.startsWith(`${id}:`)) this.renderedSurfaces.delete(key)
@@ -680,11 +680,20 @@ export class H4BChatElement extends BaseElement {
     const activeSurfaceKeys = new Set<string>()
     for (const [partIndex, part] of message.parts.entries()) {
       if (part.type === 'image') {
-        const partKey = `${message.id}:${partIndex}`
-        if (this.renderedPartKeys.has(partKey)) continue
-        this.renderedPartKeys.add(partKey)
-        const img = this.imageElement(part as MediaPart)
-        if (img) media.append(img)
+        const partKey = `${message.id}:${part.id ?? partIndex}`
+        const previous = this.renderedImages.get(partKey)
+        if (previous && previous.part === part) continue
+        const rendered = this.imageElement(part as MediaPart)
+        if (rendered) {
+          if (previous?.element?.isConnected) previous.element.replaceWith(rendered)
+          else {
+            previous?.element?.remove()
+            media.append(rendered)
+          }
+        } else {
+          previous?.element?.remove()
+        }
+        this.renderedImages.set(partKey, { part: part as MediaPart, ...(rendered ? { element: rendered } : {}) })
       } else if (part.type === 'data' && part.name === 'surface') {
         const surface = part.value as SurfacePartValue
         const surfaceKey = `${message.id}:${surface.surfaceId ?? partIndex}`
@@ -767,8 +776,8 @@ export class H4BChatElement extends BaseElement {
     }
   }
 
-  /** An <img> for an image part, or nothing when its URL or data is not a safe image. */
-  private imageElement(image: MediaPart): HTMLImageElement | undefined {
+  /** An <img> (or <figure> when captioned) for an image part, or nothing when its URL or data is not a safe image. */
+  private imageElement(image: MediaPart): HTMLElement | undefined {
     const source = image.source
     const src =
       source.kind === 'url'
@@ -778,9 +787,18 @@ export class H4BChatElement extends BaseElement {
           : URL.createObjectURL(source.blob)
     if (!safeImageUrl(src)) return undefined
     const img = document.createElement('img')
-    img.alt = image.name ?? ''
+    img.alt = image.alt ?? image.name ?? ''
+    if (image.width !== undefined && Number.isFinite(image.width) && image.width > 0) img.width = image.width
+    if (image.height !== undefined && Number.isFinite(image.height) && image.height > 0) img.height = image.height
     img.src = src
-    return img
+    if (!image.caption) return img
+    const figure = document.createElement('figure')
+    figure.className = 'media-figure'
+    figure.append(img)
+    const caption = document.createElement('figcaption')
+    caption.textContent = image.caption
+    figure.append(caption)
+    return figure
   }
 
   /**

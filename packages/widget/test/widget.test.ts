@@ -801,3 +801,51 @@ describe('<h4b-chat> cues', () => {
     expect(element.hasAttribute('data-cue-tone-level')).toBe(false)
   })
 })
+
+describe('<h4b-chat> media parts', () => {
+  it('renders alt, width, height, plain-text caption and replaces image parts with the same id', async () => {
+    const transport = scripted(() => [
+      { type: 'message.start', messageId: 'm1' },
+      { type: 'message.delta', messageId: 'm1', delta: 'Aqui está.' },
+      {
+        type: 'message.part',
+        messageId: 'm1',
+        part: {
+          type: 'image',
+          id: 'img-1',
+          mimeType: 'image/png',
+          source: { kind: 'url', url: 'https://cdn.example.com/old.png' },
+          alt: 'Old chart',
+          width: 400,
+          height: 300,
+        },
+      },
+      {
+        type: 'message.part',
+        messageId: 'm1',
+        part: {
+          type: 'image',
+          id: 'img-1',
+          mimeType: 'image/png',
+          source: { kind: 'url', url: 'https://cdn.example.com/new.png' },
+          alt: 'Updated chart',
+          caption: '<b>Q4</b> summary',
+          width: 800,
+          height: 600,
+        },
+      },
+      { type: 'message.end', messageId: 'm1' },
+    ])
+    const { h4b, $$ } = await mount({}, transport)
+    await h4b.ask('mostrar')
+    await vi.waitFor(() => expect($$('.msg.assistant img').length).toBe(1))
+    const img = $$('.msg.assistant img')[0] as HTMLImageElement
+    expect(img.src).toBe('https://cdn.example.com/new.png')
+    expect(img.alt).toBe('Updated chart')
+    expect(img.width).toBe(800)
+    expect(img.height).toBe(600)
+    const caption = $$('.msg.assistant figcaption')[0]
+    expect(caption?.textContent).toBe('<b>Q4</b> summary')
+    expect(caption?.querySelector('b')).toBeNull()
+  })
+})

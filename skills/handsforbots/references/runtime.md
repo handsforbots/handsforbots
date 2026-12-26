@@ -38,7 +38,7 @@ The `memory` plugin trims `request.messages` before any transport sees it (defau
 
 | Transport | History | Context signals | Actions as tools | Notes |
 |---|---|---|---|---|
-| `agui({ url })` | Full, AG-UI format (tool calls + results) | AG-UI `context` | Yes | CUSTOM `h4b.ui.effect` / `h4b.ui.surface` / `h4b.sources` / `h4b.citations` events; `ACTIVITY_*` (`a2ui-surface`) → `ui.surface` |
+| `agui({ url })` | Full, AG-UI format (tool calls + results) | AG-UI `context` | Yes | CUSTOM `h4b.ui.effect` / `h4b.ui.surface` / `h4b.sources` / `h4b.citations` / `h4b.media` events; `ACTIVITY_*` (`a2ui-surface`) → `ui.surface` |
 | `http({ url, ... })` | All received, as chat messages + `message` | `context` object | `tools` | Customize with `body` / `parse` / `parseChunk` |
 | `universalLLM({ url, provider, model })` | All received (optional extra cap `contextWindow`) + the new message | `context.h4b_context` | `context.tools` | v1 PHP/Laravel backend format |
 | `openAICompatible({ baseUrl, model })` | All received (optional extra cap `contextWindow`) | In the system prompt | native `tools` | Browser key only for localhost |

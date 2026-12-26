@@ -1,6 +1,7 @@
 import { memory, type MemoryOptions } from '@handsforbots/memory'
 import { ActionError, ActionRegistry } from './actions.js'
 import { isCitation } from './citations.js'
+import { isMediaPart } from './media.js'
 import { ConsentManager, type ConsentControl, type ConsentOptions } from './consent.js'
 import { cleanAttributes, isAttributeKey, mergeAttributes, type AttributeValue, type ConversationAttributes, type Exposure } from './attributes.js'
 import { Conversation } from './conversation.js'
@@ -1437,7 +1438,12 @@ export class H4B {
         if ((conversation.find(id) as AssistantMessage).interrupted) return
         const part = stimulus.part
         conversation.update<AssistantMessage>(id, (m) => {
-          const index = part.type === 'source' ? m.parts.findIndex((p) => p.type === 'source' && p.id === part.id) : -1
+          const index =
+            part.type === 'source'
+              ? m.parts.findIndex((p) => p.type === 'source' && p.id === part.id)
+              : isMediaPart(part) && part.id
+                ? m.parts.findIndex((p) => isMediaPart(p) && p.id === part.id)
+                : -1
           return { ...m, parts: index < 0 ? [...m.parts, part] : m.parts.with(index, part) }
         })
         break
