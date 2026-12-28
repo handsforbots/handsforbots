@@ -48,7 +48,7 @@
   "devDependencies": {
     "@handsforbots/core": "workspace:^",
     "@handsforbots/voice": "workspace:^",
-    "jsdom": "~31.0.1",
+    "jsdom": "~31.2.0",
     "vue": "^3.5.48"
   }
 }
