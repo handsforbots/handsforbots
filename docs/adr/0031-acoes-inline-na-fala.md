@@ -11,12 +11,12 @@ Na v2 já temos tool calling estruturado (`action.call`), comandos diretos do vi
 
 **Decisão.**
 
-- **Sintaxe padrão `[[...]]` (ASCII, curta, sem colisão).**
-  - Sem argumentos: `[[wink]]` ou `[[character.wink]]` → `{ name, args: {} }`.
-  - Com argumentos JSON: `[[open_gallery {"id":"autotrac"}]]` → `{ name, args: { id: 'autotrac' } }`.
-  - Delimitadores duplos (`[[` e `]]`) não colidem com `inlineCitations` (`[c1]`), `inlineMedia` (`[m1]`), links Markdown (`[label](url)`) nem colchetes comuns na prosa. Por serem ASCII, custam menos tokens e têm menor taxa de erro em LLMs pequenos do que `[•` / `•]` (`U+2022`).
+- **Sintaxe padrão `[@...]` (ASCII, curta, balanceamento 1-para-1, sem colisão).**
+  - Sem argumentos: `[@wink]` ou `[@character.wink]` → `{ name, args: {} }`.
+  - Com argumentos JSON: `[@open_gallery {"id":"autotrac"}]` → `{ name, args: { id: 'autotrac' } }`.
+  - Os delimitadores `['[@', ']']` mantêm balanceamento 1-para-1 (`[` abre, `]` fecha), de modo que `}]` ao final do JSON coincide com o padrão natural dos LLMs, evitando a omissão frequente do segundo `]` vista com `[[...]]`. Também não colidem com `inlineCitations` (`[c1]`), `inlineMedia` (`[m1]`), links Markdown (`[label](url)`), arrays 2D (`[[1], [2]]`) nem colchetes comuns na prosa. Por serem ASCII, custam menos tokens e têm menor taxa de erro em LLMs pequenos do que `[•` / `•]` (`U+2022`).
   - `delimiters?: [open, close]` é configurável, e `legacyV1: true` aceita o payload JSON legado da v1 (`[•{"action":"...","params":...}•]`), facilitando migração de bots antigos sem reintroduzir `window[...]`.
-  - O scanner respeita strings JSON (`"..."` com `\"`/`\\`), então um `]]` dentro de uma string não encerra o marcador antes da hora.
+  - O scanner rastreia strings JSON (`"..."` com `\"`/`\\`) e profundidade de `{}`/`[]` fora de strings, então `]` (ou `close` personalizado) dentro de strings ou arrays aninhados não encerra o marcador antes da hora. Também aborta um marcador anterior se encontrar uma nova abertura `open` fora de string (evitando apagar texto até a próxima marca) e, com os delimitadores padrão `['[@', ']']`, recupera quando o modelo omite o `]` logo após um objeto JSON raiz completo e seguro `{...}` (aguardando o próximo delta se o buffer terminar logo após `}` ou espaços horizontais, e fechando após `}` quando outro caractere ou `end()` chega).
 - **Extrator puro e compositor no `@handsforbots/core` (`packages/core/src/inline-actions.ts`).**
   - `inlineActions(options?)` / `stripInlineActions(text, options?)` extraem ações em streaming (`push`/`end`), seguram marcadores partidos e espaços horizontais adjacentes (e espaços no início da linha após remoção), e devolvem `{ text, actions: InlineAction[], rejected: InlineActionRejected[] }` com `at` em **unidades UTF-16 exatas no texto limpo**.
   - **Zero vazamento:** qualquer sequência fechada entre os delimitadores (dentro de `maxMarkerLength`, padrão `1024`) é **sempre removida do texto** — válida, desconhecida (`known`), malformada, insegura (`__proto__`/`constructor`/`prototype` ou profundidade > `maxDepth`, padrão `16`) ou acima de `maxPerMessage` (padrão `20`). Nunca chega a Markdown, legendas, TTS nem histórico.

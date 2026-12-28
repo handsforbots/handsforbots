@@ -349,7 +349,7 @@ Presentation categories with a closed vocabulary that the page reacts to: a char
 
 ### `@handsforbots/inline-actions`
 
-Fire-and-forget actions embedded in streamed assistant text (`[[wink]]`, `[[open_gallery {"id":"autotrac"}]]`), validated through `ActionRegistry` (blocking `destructive` / `confirm: 'always'`), synced word-by-word with `@handsforbots/voice` and `@handsforbots/captions` (cancelling pending actions on interruption), and optionally extracted on the client for legacy text-only chatbots.
+Fire-and-forget actions embedded in streamed assistant text (`[@wink]`, `[@open_gallery {"id":"autotrac"}]`), validated through `ActionRegistry` (blocking `destructive` / `confirm: 'always'`), synced word-by-word with `@handsforbots/voice` and `@handsforbots/captions` (cancelling pending actions on interruption), and optionally extracted on the client for legacy text-only chatbots.
 
 - **Needs:** `@handsforbots/core`.
 - **Install:**

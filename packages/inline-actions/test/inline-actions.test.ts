@@ -170,9 +170,9 @@ describe('@handsforbots/inline-actions', () => {
     // Stream split across awkward chunk boundaries, including an unknown marker
     await h4b.push([
       { type: 'message.start', messageId: 'm1' },
-      { type: 'message.delta', messageId: 'm1', delta: 'Olha [[' },
-      { type: 'message.delta', messageId: 'm1', delta: 'wink]] aqui [[open_gal' },
-      { type: 'message.delta', messageId: 'm1', delta: 'lery {"id":"p1"}]] [[ghost]]!' },
+      { type: 'message.delta', messageId: 'm1', delta: 'Olha [@' },
+      { type: 'message.delta', messageId: 'm1', delta: 'wink] aqui [@open_gal' },
+      { type: 'message.delta', messageId: 'm1', delta: 'lery {"id":"p1"}] [@ghost]!' },
       { type: 'message.end', messageId: 'm1' },
     ])
     await flush()
@@ -448,7 +448,7 @@ describe('@handsforbots/inline-actions', () => {
         {
           id: 'm1',
           role: 'assistant',
-          parts: [{ type: 'text', text: 'Olha só [[wink]] como ficou!' }],
+          parts: [{ type: 'text', text: 'Olha só [@wink] como ficou!' }],
           createdAt: 2,
         },
       ],

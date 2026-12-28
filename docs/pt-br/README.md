@@ -78,7 +78,7 @@ Agentes de código integram o H4B melhor com as [skills](../../skills/README.md)
 - [Histórico](./history.md): leitura, registro de decisões da interface, linha do tempo
 - [Interrupção e conversa por voz](./conversation.md): mensagens enviadas enquanto o assistente responde, botões de parar, conversa com microfone aberto, modelos de fim de turno, barge-in
 - [Fontes e citações](./sources.md): fontes nas mensagens do assistente, citações como trechos do texto, transportes, referências e lista no widget, agrupamento das seções de um artigo, URLs seguras
-- [Comandos inline na fala](./inline-actions.md): ações *fire-and-forget* embutidas no texto em stream (`[[...]]`), sincronizadas palavra por palavra com voz e legendas, suporte a chatbots legados, comparativo entre canais e padrões de composição
+- [Comandos inline na fala](./inline-actions.md): ações *fire-and-forget* embutidas no texto em stream (`[@...]`), sincronizadas palavra por palavra com voz e legendas, suporte a chatbots legados, comparativo entre canais e padrões de composição
 - [Síntese de voz e efeitos](./speech.md): a voz do navegador, um backend ou modelos na página (Piper, Kokoro, transformers.js), quando os modelos baixam e quem fala enquanto isso, efeitos em JSON, presets, exportação para SSML e FFmpeg, legendas palavra por palavra
 - [Persistência, memória e privacidade](./persistence.md): o que é enviado, guardado e armazenado, criptografia, retenção, abas
 - [Estado explícito da conversa](./conversation-state.md): um registro pequeno e auditável de assunto, objetivo, entidades, decisões, fatos com fonte e pendências, com checagens contra fato inventado

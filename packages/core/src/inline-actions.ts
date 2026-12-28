@@ -4,6 +4,7 @@ import type { Citation } from './types.js'
 
 const ACTION_NAME = /^[a-zA-Z0-9_.-]{1,64}$/
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const JSON_STRUCTURAL_CHARS = /^[\s{}[\]:,\-0-9.eE+truefalsn]+$/
 
 export const DEFAULT_MAX_INLINE_ACTIONS = 20
 export const DEFAULT_MAX_INLINE_MARKER_LENGTH = 1024
@@ -43,7 +44,7 @@ export type InlineActionsOptions = {
    * Without `known`, every syntactically valid, safe marker is accepted.
    */
   known?: Iterable<string> | ((name: string) => boolean)
-  /** Opening and closing delimiters. Default `['[[', ']]']`. */
+  /** Opening and closing delimiters. Default `['[@', ']']`. */
   delimiters?: [open: string, close: string]
   /**
    * Accept v1 JSON payloads (`{"action":"name","params":...}`) inside the
@@ -140,17 +141,50 @@ export function toInlineAction(
 /* Streaming extractor                                                        */
 /* -------------------------------------------------------------------------- */
 
+type FindCloseResult =
+  | { kind: 'found'; end: number; bodyEnd: number }
+  | { kind: 'need_more' }
+  | { kind: 'abort' }
+
+function hasValidNameAndRootJsonObject(body: string, maxDepth: number): boolean {
+  const trimmed = body.trim()
+  if (!trimmed || trimmed.startsWith('{')) return false
+  let split = 0
+  while (split < trimmed.length && !/\s/.test(trimmed[split]!)) split++
+  const name = trimmed.slice(0, split)
+  if (!ACTION_NAME.test(name)) return false
+  const rest = trimmed.slice(split).trim()
+  if (!rest.startsWith('{')) return false
+  return safeParseJson(rest, maxDepth).ok
+}
+
 /**
  * Finds the closing delimiter for a marker starting at `i` in `s`, respecting
- * JSON string literals so `close` inside `"..."` does not end the marker early.
- * Returns the exclusive end index, `-1` if it exceeded `maxLen`, or `-2` if
- * more input is needed.
+ * JSON string literals and `{}` / `[]` nesting depth so `close` inside strings
+ * or nested JSON values does not end the marker early.
+ *
+ * Also prevents swallowing a subsequent `open` delimiter and, for the default
+ * `['[@', ']']` delimiters, recovers when a model omits the closing `]` right
+ * after a complete, safe root JSON object `{...}`.
  */
-function findClose(s: string, i: number, open: string, close: string, maxLen: number): number {
+function findClose(
+  s: string,
+  i: number,
+  open: string,
+  close: string,
+  maxLen: number,
+  final: boolean,
+  maxDepth: number,
+): FindCloseResult {
+  const isDefault = open === '[@' && close === ']'
+  const openCanAppearInJson = JSON_STRUCTURAL_CHARS.test(open)
   let j = i + open.length
   const limit = Math.min(s.length, i + maxLen)
   let inString = false
   let escaped = false
+  let braceDepth = 0
+  let bracketDepth = 0
+
   while (j < limit) {
     const ch = s[j]!
     if (inString) {
@@ -160,17 +194,58 @@ function findClose(s: string, i: number, open: string, close: string, maxLen: nu
       j++
       continue
     }
-    if (s.startsWith(close, j)) {
-      return j + close.length <= i + maxLen ? j + close.length : -1
+
+    if (braceDepth === 0 && bracketDepth === 0) {
+      if (s.startsWith(close, j)) {
+        return j + close.length <= i + maxLen
+          ? { kind: 'found', end: j + close.length, bodyEnd: j }
+          : { kind: 'abort' }
+      }
+      // Partial close at the very end of the buffer: wait for more input if within maxLen.
+      if (!final && j + close.length > s.length && close.startsWith(s.slice(j))) {
+        return j + close.length <= i + maxLen ? { kind: 'need_more' } : { kind: 'abort' }
+      }
     }
-    // Partial close at the very end of the buffer: wait for more input if within maxLen.
-    if (j + close.length > s.length && close.startsWith(s.slice(j))) {
-      return j + close.length <= i + maxLen ? -2 : -1
+
+    // Never swallow a new opening delimiter outside a JSON string.
+    if ((!openCanAppearInJson || (braceDepth === 0 && bracketDepth === 0)) && s.startsWith(open, j)) {
+      return { kind: 'abort' }
     }
-    if (ch === '"') inString = true
+
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      braceDepth++
+    } else if (ch === '}') {
+      if (braceDepth > 0) {
+        braceDepth--
+        if (
+          isDefault &&
+          braceDepth === 0 &&
+          bracketDepth === 0 &&
+          hasValidNameAndRootJsonObject(s.slice(i + open.length, j + 1), maxDepth)
+        ) {
+          const jsonEnd = j + 1
+          let k = jsonEnd
+          while (k < limit && (s.charCodeAt(k) === 0x20 || s.charCodeAt(k) === 0x09)) k++
+          if (k < limit && s.startsWith(close, k) && k + close.length <= i + maxLen) {
+            return { kind: 'found', end: k + close.length, bodyEnd: k }
+          }
+          if (k === s.length && !final && k + close.length <= i + maxLen) {
+            return { kind: 'need_more' }
+          }
+          return { kind: 'found', end: jsonEnd, bodyEnd: jsonEnd }
+        }
+      }
+    } else if (ch === '[') {
+      bracketDepth++
+    } else if (ch === ']') {
+      if (bracketDepth > 0) bracketDepth--
+    }
     j++
   }
-  return s.length - i < maxLen ? -2 : -1
+
+  return !final && s.length - i < maxLen ? { kind: 'need_more' } : { kind: 'abort' }
 }
 
 function parseBody(
@@ -216,7 +291,7 @@ function parseBody(
 }
 
 /**
- * Removes inline action markers such as `[[wink]]` or `[[open_gallery {"id":"a"}]]`
+ * Removes inline action markers such as `[@wink]` or `[@open_gallery {"id":"a"}]`
  * from streamed text and returns positioned actions with exact UTF-16 offsets in
  * the clean text (ADR 0031).
  *
@@ -226,7 +301,7 @@ function parseBody(
  * markers never leak to the UI, captions or speech). `end()` flushes.
  */
 export function inlineActions(options: InlineActionsOptions = {}) {
-  const [open, close] = options.delimiters ?? ['[[', ']]']
+  const [open, close] = options.delimiters ?? ['[@', ']']
   if (!open || !close) throw new Error('[h4b] inlineActions: delimiters must be non-empty strings.')
   const legacyV1 = options.legacyV1 === true
   const maxPerMessage = options.maxPerMessage ?? DEFAULT_MAX_INLINE_ACTIONS
@@ -258,13 +333,13 @@ export function inlineActions(options: InlineActionsOptions = {}) {
         if (!s.startsWith(open, i)) {
           if (!final && open.startsWith(s.slice(i)) && s.length - i < open.length) break
         } else {
-          const end = findClose(s, i, open, close, maxLen)
-          if (end === -2 && !final) break
-          if (end > 0) {
+          const match = findClose(s, i, open, close, maxLen, final, maxDepth)
+          if (match.kind === 'need_more' && !final) break
+          if (match.kind === 'found') {
             held = ''
             if (atLineStart) skipLeadingSpaces = true
-            const raw = s.slice(i, end)
-            const body = s.slice(i + open.length, end - close.length)
+            const raw = s.slice(i, match.end)
+            const body = s.slice(i + open.length, match.bodyEnd)
             const at = emitted + out.length
             const parsed = parseBody(body, legacyV1, maxDepth)
             if (!parsed.ok) {
@@ -277,7 +352,7 @@ export function inlineActions(options: InlineActionsOptions = {}) {
               acceptedCount++
               actions.push({ at, name: parsed.name, args: parsed.args })
             }
-            i = end
+            i = match.end
             continue
           }
         }

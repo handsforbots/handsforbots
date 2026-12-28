@@ -349,7 +349,7 @@ Categorias de apresentação com vocabulário fechado às quais a página reage:
 
 ### `@handsforbots/inline-actions`
 
-Ações *fire-and-forget* embutidas no texto em stream do assistente (`[[wink]]`, `[[open_gallery {"id":"autotrac"}]]`), validadas pelo `ActionRegistry` (bloqueando `destructive` / `confirm: 'always'`), sincronizadas palavra por palavra com `@handsforbots/voice` e `@handsforbots/captions` (cancelando pendentes em interrupção) e com extração opcional no cliente para chatbots legados só-texto.
+Ações *fire-and-forget* embutidas no texto em stream do assistente (`[@wink]`, `[@open_gallery {"id":"autotrac"}]`), validadas pelo `ActionRegistry` (bloqueando `destructive` / `confirm: 'always'`), sincronizadas palavra por palavra com `@handsforbots/voice` e `@handsforbots/captions` (cancelando pendentes em interrupção) e com extração opcional no cliente para chatbots legados só-texto.
 
 - **Precisa de:** `@handsforbots/core`.
 - **Instalação:**

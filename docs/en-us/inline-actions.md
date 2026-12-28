@@ -1,6 +1,6 @@
 # Inline actions in speech
 
-Inline actions let an assistant embed **fire-and-forget** commands directly inside streamed text — such as `[[wink]]` or `[[open_gallery {"id":"autotrac"}]]` — so they run through the `ActionRegistry` at the **exact word** where the bot mentions them, synced with `@handsforbots/voice` (ADR [0020](../adr/0020-legendas-palavra-por-palavra.md)) or `@handsforbots/captions` (ADR [0021](../adr/0021-legendas-sem-voz-cadencia-e-apresentacao.md)).
+Inline actions let an assistant embed **fire-and-forget** commands directly inside streamed text — such as `[@wink]` or `[@open_gallery {"id":"autotrac"}]` — so they run through the `ActionRegistry` at the **exact word** where the bot mentions them, synced with `@handsforbots/voice` (ADR [0020](../adr/0020-legendas-palavra-por-palavra.md)) or `@handsforbots/captions` (ADR [0021](../adr/0021-legendas-sem-voz-cadencia-e-apresentacao.md)).
 
 Full architectural rationale: [ADR 0031](../adr/0031-acoes-inline-na-fala.md).
 
@@ -15,15 +15,17 @@ Hands for Bots has six complementary channels. Pick the one that matches who tri
 | **`@handsforbots/cues`** | Backend / `set_cues` / client rules | Optional | Optional | Macro state per message (`persist: 'message' \| 'sticky'`, `streak`, `count`, `levels`, `max`) | Base mood/tone, scene, urgency, conversation mode |
 | **`inlineCitations` (`[c1]`)** | Backend / transport | Yes | No | Positioned UTF-16 anchors in text | RAG source references |
 | **`inlineMedia` (`[m1]`)** | Backend / transport | Yes | No | Known media ids in turn | Inline images, charts, videos |
-| **`@handsforbots/inline-actions` (`[[...]]`)** | Assistant in text stream | Yes (even text-only LLMs) | No (fire-and-forget) | Exact UTF-16 offset in speech (`voice.word` / `captions`) or arrival | Micro-acting (wink, gesture), opening a gallery right when saying *"look how it turned out"*, legacy chatbots without tool calling |
+| **`@handsforbots/inline-actions` (`[@...]`)** | Assistant in text stream | Yes (even text-only LLMs) | No (fire-and-forget) | Exact UTF-16 offset in speech (`voice.word` / `captions`) or arrival | Micro-acting (wink, gesture), opening a gallery right when saying *"look how it turned out"*, legacy chatbots without tool calling |
 
 ## Syntax
 
-Default delimiters are `[[` and `]]` (ASCII, token-efficient, and never collide with `[c1]`, `[m1]`, Markdown `[label](url)`, or ordinary brackets):
+Default delimiters are `[@` and `]` (ASCII, 1-to-1 bracket balance so `}]` after JSON matches natural LLM output, and never collide with `[c1]`, `[m1]`, Markdown `[label](url)`, 2D arrays `[[1], [2]]`, or ordinary brackets):
 
-- **Without arguments:** `[[wink]]` or `[[character.wink]]` → `{ name: 'wink', args: {} }`
-- **With JSON arguments:** `[[open_gallery {"id":"autotrac"}]]` → `{ name: 'open_gallery', args: { id: 'autotrac' } }`
+- **Without arguments:** `[@wink]` or `[@character.wink]` → `{ name: 'wink', args: {} }`
+- **With JSON arguments:** `[@open_gallery {"id":"autotrac"}]` → `{ name: 'open_gallery', args: { id: 'autotrac' } }`
 - **Legacy v1 migration (opt-in):** pass `{ delimiters: ['[•', '•]'], legacyV1: true }` to accept `[•{"action":"myPlugin.alert","params":"Hello"}•]` while still enforcing `ActionRegistry` validation and zero `window[...]` dispatch.
+
+The streaming scanner tracks JSON string literals and `{}`/`[]` nesting depth (so `]` inside strings or nested arrays never closes a marker early), aborts a broken marker if a new opening delimiter appears (preserving intermediate text), and with the default `['[@', ']']` delimiters recovers gracefully if the model omits the closing `]` right after a complete, safe root JSON object `{...}`.
 
 Any closed marker matching the delimiters — valid, unknown, malformed, unsafe, or over `maxPerMessage` — is **always stripped from the text** so raw markers never leak to Markdown, captions, TTS, or saved history.
 
@@ -85,7 +87,7 @@ const h4b = createH4B({
 
 ### 2. Legacy text-only backend (client-side extraction)
 
-If your backend does not know H4B and streams raw `[[...]]` markers in plain text, enable `extract: true` (or pass `InlineActionsOptions`) on the plugin. It runs in `stimulus.before` before text enters history, Markdown, captions, or TTS:
+If your backend does not know H4B and streams raw `[@...]` markers in plain text, enable `extract: true` (or pass `InlineActionsOptions`) on the plugin. It runs in `stimulus.before` before text enters history, Markdown, captions, or TTS:
 
 ```ts
 import { inlineActionsPlugin } from '@handsforbots/inline-actions'

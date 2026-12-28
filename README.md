@@ -86,7 +86,7 @@ Coding agents integrate H4B better with its [skills](./skills/README.md). In Cla
 - [History](./docs/en-us/history.md): reading it, recording GUI decisions, timelines
 - [Interruption and voice conversation](./docs/en-us/conversation.md): messages sent while the assistant answers, stop buttons, open-microphone conversation, end-of-turn models, barge-in
 - [Sources and citations](./docs/en-us/sources.md): sources in assistant messages, citations as spans of the text, transports, widget references and lists, grouping sections of one article, safe URLs
-- [Inline actions in speech](./docs/en-us/inline-actions.md): fire-and-forget commands embedded in streamed text (`[[...]]`), synced word-by-word with voice and captions, legacy chatbot extraction, channel comparison and composition patterns
+- [Inline actions in speech](./docs/en-us/inline-actions.md): fire-and-forget commands embedded in streamed text (`[@...]`), synced word-by-word with voice and captions, legacy chatbot extraction, channel comparison and composition patterns
 - [Speech synthesis and voice effects](./docs/en-us/speech.md): the browser voice, a backend or models in the page (Piper, Kokoro, transformers.js), when models download and who speaks meanwhile, effects as JSON, presets, SSML and FFmpeg export, word-by-word captions
 - [Persistence, memory and privacy](./docs/en-us/persistence.md): what is sent, kept and stored, encryption, retention, tabs
 - [Explicit conversation state](./docs/en-us/conversation-state.md): a small, auditable record of topic, goal, entities, decisions, sourced facts and pending items, with checks against invented facts

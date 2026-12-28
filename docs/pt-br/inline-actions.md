@@ -1,6 +1,6 @@
 # Comandos inline na fala
 
-Comandos inline permitem que o assistente embuta ações ***fire-and-forget*** diretamente no stream de texto — como `[[wink]]` ou `[[open_gallery {"id":"autotrac"}]]` — para executarem pelo `ActionRegistry` na **palavra exata** em que o bot as menciona, sincronizadas com `@handsforbots/voice` (ADR [0020](../adr/0020-legendas-palavra-por-palavra.md)) ou `@handsforbots/captions` (ADR [0021](../adr/0021-legendas-sem-voz-cadencia-e-apresentacao.md)).
+Comandos inline permitem que o assistente embuta ações ***fire-and-forget*** diretamente no stream de texto — como `[@wink]` ou `[@open_gallery {"id":"autotrac"}]` — para executarem pelo `ActionRegistry` na **palavra exata** em que o bot as menciona, sincronizadas com `@handsforbots/voice` (ADR [0020](../adr/0020-legendas-palavra-por-palavra.md)) ou `@handsforbots/captions` (ADR [0021](../adr/0021-legendas-sem-voz-cadencia-e-apresentacao.md)).
 
 Decisão arquitetural completa: [ADR 0031](../adr/0031-acoes-inline-na-fala.md).
 
@@ -15,15 +15,17 @@ O Hands for Bots tem seis canais complementares. Escolha conforme quem dispara, 
 | **`@handsforbots/cues`** | Backend / `set_cues` / regras no cliente | Opcional | Opcional | Estado macro por mensagem (`persist: 'message' \| 'sticky'`, `streak`, `count`, `levels`, `max`) | Clima/tom base, cenário, urgência, modo da conversa |
 | **`inlineCitations` (`[c1]`)** | Backend / transporte | Sim | Não | Âncoras UTF-16 posicionadas no texto | Referências a fontes do RAG |
 | **`inlineMedia` (`[m1]`)** | Backend / transporte | Sim | Não | Ids de mídia conhecida do turno | Imagens, gráficos e vídeos inline |
-| **`@handsforbots/inline-actions` (`[[...]]`)** | Assistente no stream de texto | Sim (até LLMs só-texto) | Não (fire-and-forget) | Offset UTF-16 exato na fala (`voice.word` / `captions`) ou chegada | Micro-atuações (careta, gesto), abrir galeria ao dizer *"olha aqui como ficou"*, chatbots legados sem tool calling |
+| **`@handsforbots/inline-actions` (`[@...]`)** | Assistente no stream de texto | Sim (até LLMs só-texto) | Não (fire-and-forget) | Offset UTF-16 exato na fala (`voice.word` / `captions`) ou chegada | Micro-atuações (careta, gesto), abrir galeria ao dizer *"olha aqui como ficou"*, chatbots legados sem tool calling |
 
 ## Sintaxe
 
-Os delimitadores padrão são `[[` e `]]` (ASCII, econômicos em tokens e sem colisão com `[c1]`, `[m1]`, Markdown `[label](url)` nem colchetes comuns):
+Os delimitadores padrão são `[@` e `]` (ASCII, com balanceamento 1-para-1 para que `}]` após o JSON coincida com a emissão natural dos LLMs, sem colisão com `[c1]`, `[m1]`, Markdown `[label](url)`, arrays 2D `[[1], [2]]` nem colchetes comuns):
 
-- **Sem argumentos:** `[[wink]]` ou `[[character.wink]]` → `{ name: 'wink', args: {} }`
-- **Com argumentos JSON:** `[[open_gallery {"id":"autotrac"}]]` → `{ name: 'open_gallery', args: { id: 'autotrac' } }`
+- **Sem argumentos:** `[@wink]` ou `[@character.wink]` → `{ name: 'wink', args: {} }`
+- **Com argumentos JSON:** `[@open_gallery {"id":"autotrac"}]` → `{ name: 'open_gallery', args: { id: 'autotrac' } }`
 - **Migração da v1 (opt-in):** passe `{ delimiters: ['[•', '•]'], legacyV1: true }` para aceitar `[•{"action":"myPlugin.alert","params":"Olá"}•]`, mantendo toda a validação do `ActionRegistry` e sem `window[...]`.
+
+O scanner em streaming rastreia strings JSON e profundidade de `{}`/`[]` (evitando fechar cedo em `]` dentro de strings ou arrays aninhados), aborta um marcador quebrado ao encontrar uma nova abertura (preservando o texto intermediário) e, com os delimitadores padrão `['[@', ']']`, recupera automaticamente quando o modelo omite o `]` logo após um objeto JSON raiz completo e seguro `{...}`.
 
 Qualquer marcador fechado que case com os delimitadores — válido, desconhecido, malformado, inseguro ou acima de `maxPerMessage` — é **sempre removido do texto** para nunca vazar para Markdown, legendas, TTS ou histórico salvo.
 
@@ -85,7 +87,7 @@ const h4b = createH4B({
 
 ### 2. Chatbot legado / backend só-texto (extração no cliente)
 
-Se o backend não conhece H4B e envia os marcadores `[[...]]` crus no texto, ligue `extract: true` (ou passe `InlineActionsOptions`) no plugin. Ele roda em `stimulus.before` antes de o texto entrar no histórico, Markdown, legendas ou TTS:
+Se o backend não conhece H4B e envia os marcadores `[@...]` crus no texto, ligue `extract: true` (ou passe `InlineActionsOptions`) no plugin. Ele roda em `stimulus.before` antes de o texto entrar no histórico, Markdown, legendas ou TTS:
 
 ```ts
 import { inlineActionsPlugin } from '@handsforbots/inline-actions'
