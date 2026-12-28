@@ -3,7 +3,7 @@
 // backend or user content into DOM is fed known payloads, and the resulting
 // DOM may only contain the tags, attributes and URL schemes the widget makes.
 import { createH4B, type Message, type Transport } from '@handsforbots/core'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAYLOADS } from './payloads.js'
 import { RENDERERS, renderCitedText, renderMarkdown, safeImageUrl, widget } from '../src/index.js'
