@@ -13,6 +13,7 @@ import {
 } from './apply.js'
 import {
   DEFAULT_SECTIONS,
+  keptSections,
   modelSections,
   STATE_ACTION,
   STATE_KEY,
@@ -129,6 +130,29 @@ declare module '@handsforbots/core' {
 }
 
 const SOURCE = 'conversation-state'
+const KEPT_SLOT_KEY = 'conversation-state.kept'
+
+function carryItem(item: StateItem): StateItem {
+  return {
+    id: item.id,
+    text: item.text,
+    ...(item.attrs !== undefined ? { attrs: item.attrs } : {}),
+    ...(item.scope !== undefined ? { scope: item.scope } : {}),
+    origin: item.origin,
+    confidence: item.confidence,
+    ...(item.locked !== undefined ? { locked: item.locked } : {}),
+    rev: 1,
+    since: 1,
+    by: item.by,
+    at: item.at,
+  }
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 const definition: PluginDefinition<ConversationStateOptions | undefined> = {
   name: 'conversation-state',
@@ -159,6 +183,48 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
     let current: StoredState = emptyState()
     let threadId = conversation.threadId
 
+    const keptNames = keptSections(sections)
+    const keptSpec: Sections = Object.fromEntries(keptNames.map((name) => [name, sections[name]!]))
+    const keptSlot = keptNames.length > 0 && persist ? ctx.slot<Record<string, StateItem[]>>(KEPT_SLOT_KEY, { reset: 'keep' }) : undefined
+    let localKept: Record<string, StateItem[]> | undefined
+
+    const extractKept = (state: StoredState): Record<string, StateItem[]> | undefined => {
+      if (keptNames.length === 0) return undefined
+      const out: Record<string, StateItem[]> = {}
+      for (const name of keptNames) {
+        const list = state.items[name]
+        if (list?.length) out[name] = list.map(carryItem)
+      }
+      return Object.keys(out).length > 0 ? out : undefined
+    }
+
+    const syncKept = (state: StoredState) => {
+      if (keptNames.length === 0) return
+      const nextKept = extractKept(state)
+      if (keptSlot) {
+        const prev = keptSlot.get()
+        if (!sameJson(prev, nextKept)) {
+          if (nextKept === undefined) keptSlot.clear()
+          else keptSlot.set(nextKept)
+        }
+      } else {
+        localKept = nextKept
+      }
+    }
+
+    const readKept = (): Record<string, StateItem[]> | undefined => {
+      if (keptNames.length === 0) return undefined
+      const raw = keptSlot ? keptSlot.get() : localKept
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+      const loaded = loadState({ v: 1, revision: 1, items: raw, journal: [] }, keptSpec)
+      const out: Record<string, StateItem[]> = {}
+      for (const name of keptNames) {
+        const list = loaded.items[name]
+        if (list?.length) out[name] = list.map(carryItem)
+      }
+      return Object.keys(out).length > 0 ? out : undefined
+    }
+
     const read = (): StoredState => {
       if (!persist) return local
       const raw = conversation.conversationState
@@ -168,13 +234,14 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
       }
       return current
     }
-    const write = (next: StoredState) => {
+    const write = (next: StoredState, options?: { syncKept?: boolean }) => {
       seen = next
       if (persist) {
         conversation.conversationState = next
         lastRaw = next
         current = next
       } else local = next
+      if (options?.syncKept !== false) syncKept(next)
     }
 
     /* -------------------------------------------------------------- */
@@ -236,6 +303,12 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
     /* -------------------------------------------------------------- */
 
     seen = read()
+    if (seen.revision === 0 && conversation.messages.length === 0) {
+      const kept = readKept()
+      if (kept) write({ v: 1, revision: 1, items: kept, journal: [] }, { syncKept: false })
+    } else {
+      syncKept(seen)
+    }
     ctx.on('messages.changed', () => {
       if (conversation.threadId !== threadId) {
         threadId = conversation.threadId
@@ -244,7 +317,18 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
         lastRejected = []
         if (!persist) local = emptyState()
         const now = read()
+        if (now.revision === 0 && conversation.messages.length === 0) {
+          const kept = readKept()
+          if (kept) {
+            const carried: StoredState = { v: 1, revision: 1, items: kept, journal: [] }
+            write(carried, { syncKept: false })
+            ctx.emit('conversation.state', { revision: carried.revision, reason: 'reset', applied: 0, rejected: [] })
+            publish()
+            return
+          }
+        }
         seen = now
+        syncKept(now)
         ctx.emit('conversation.state', { revision: now.revision, reason: now.revision === 0 ? 'reset' : 'restored', applied: 0, rejected: [] })
         publish()
         return
@@ -253,11 +337,12 @@ const definition: PluginDefinition<ConversationStateOptions | undefined> = {
       if (now === seen) return
       // Same conversation: never go back to an older revision (an older tab or a stale save).
       if (now.revision < seen.revision) {
-        write(seen)
+        write(seen, { syncKept: false })
         ctx.emit('error', { error: new Error(`[h4b] conversation-state: kept revision ${seen.revision} over an older one (${now.revision})`), source: SOURCE })
         return
       }
       seen = now
+      syncKept(now)
       ctx.emit('conversation.state', { revision: now.revision, reason: 'restored', applied: 0, rejected: [] })
       publish()
     })

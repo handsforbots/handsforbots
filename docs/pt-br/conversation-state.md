@@ -172,7 +172,11 @@ No que diferem das seções do modelo:
 - **Fora do `maxChars`.** O `max` e o `maxChars` delas as limitam, então uma escrita determinística nunca é recusada porque o modelo encheu o estado.
 - **Recusas à parte.** O que a última escrita do servidor recusou vai uma vez como `serverRejected`, não em `rejected`, para o modelo não tentar corrigir.
 
-O resto continua valendo: limpeza do texto e `screen` (com `by: 'server'`), `values`, `stale` contra `base`, `locked`, o diário, `revert`, a persistência com a conversa (criptografada pelo `storage-local`) e o `tab-sync`. Os itens são texto mais até 8 `attrs` rasos: uma seção de lista funciona como uma tabela pequena (`id` é a linha, `attrs` as colunas). Dado aninhado ou grande não mora aqui; guarde num [slot de plugin](./persistence.md) ou no seu servidor.
+O resto continua valendo: limpeza do texto e `screen` (com `by: 'server'`), `values`, `stale` contra `base`, `locked`, o diário, `revert`, a persistência com a conversa (criptografada pelo `storage-local`) e o `tab-sync`. Os itens são texto mais até 8 `attrs` rasos: uma seção de lista funciona como uma tabela pequena (`id` é a linha, `attrs` as colunas). Dado aninhado ou grande não mora aqui; guarde num [slot de plugin](./persistence.md), em `STATE_SNAPSHOT`/`STATE_DELTA` do AG-UI (`conversation.state`) ou no seu servidor.
+
+### Manter seções após `h4b.reset()`
+
+Qualquer seção (`writer: 'server'` ou `'model'`) pode declarar `reset: 'keep'` (padrão `'clear'`) para que seus itens sobrevivam a `h4b.reset()` na mesma sessão do navegador — por exemplo, o perfil declarado pelo visitante ou uma preferência. Os itens carregados entram na nova conversa na revisão 1 sem `evidence` nem `turnId` da thread antiga (já que as mensagens anteriores não existem mais), preservando `origin`, `confidence`, `attrs`, `scope` e `locked`. Com `persist` ligado, ficam apoiados num slot de plugin `reset: 'keep'` (ADR 0026) e herdam criptografia, TTL, consentimento e `tab-sync`.
 
 ## Proteções
 

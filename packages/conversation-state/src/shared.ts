@@ -50,6 +50,14 @@ export type Section = {
    * bound them).
    */
   writer?: 'model' | 'server'
+  /**
+   * What happens to this section on `h4b.reset()` (a new conversation in the
+   * same browser session): `'clear'` (default) empties it with the rest of
+   * the state; `'keep'` carries its items into the new conversation (backed
+   * by a `reset: 'keep'` plugin slot, ADR 0026). Evidence and `turnId` from
+   * the previous thread are stripped because those messages no longer exist.
+   */
+  reset?: 'clear' | 'keep'
 }
 
 export type Sections = Readonly<Record<string, Section>>
@@ -62,6 +70,11 @@ export function defineSections<const S extends Sections>(sections: S): S {
 /** The sections of `sections` the model writes (`writer` absent or `'model'`). */
 export function modelSections(sections: Sections): string[] {
   return Object.keys(sections).filter((name) => sections[name]!.writer !== 'server')
+}
+
+/** The sections of `sections` whose items survive `h4b.reset()` (`reset: 'keep'`). */
+export function keptSections(sections: Sections): string[] {
+  return Object.keys(sections).filter((name) => sections[name]!.reset === 'keep')
 }
 
 /** The sections used when `conversationState()` gets none. */

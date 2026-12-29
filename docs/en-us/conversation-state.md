@@ -172,7 +172,11 @@ How they differ from the model's sections:
 - **Outside `maxChars`.** Their own `max` and `maxChars` bound them, so a deterministic write is never refused because the model filled the state.
 - **Rejections go apart.** What the server's last write rejected goes once as `serverRejected`, not in `rejected`, so the model doesn't try to fix it.
 
-Everything else holds: text cleaning and `screen` (with `by: 'server'`), `values`, `stale` against `base`, `locked`, the journal, `revert`, persistence with the conversation (encrypted by `storage-local`) and `tab-sync`. Items are text plus up to 8 flat `attrs`: a list section works as a small table (`id` the row, `attrs` the columns). Nested or large data does not belong here; keep it in a [plugin slot](./persistence.md) or on your server.
+Everything else holds: text cleaning and `screen` (with `by: 'server'`), `values`, `stale` against `base`, `locked`, the journal, `revert`, persistence with the conversation (encrypted by `storage-local`) and `tab-sync`. Items are text plus up to 8 flat `attrs`: a list section works as a small table (`id` the row, `attrs` the columns). Nested or large data does not belong here; keep it in a [plugin slot](./persistence.md), in AG-UI `STATE_SNAPSHOT`/`STATE_DELTA` (`conversation.state`), or on your server.
+
+### Keeping sections across `h4b.reset()`
+
+Any section (`writer: 'server'` or `'model'`) can declare `reset: 'keep'` (default `'clear'`) so its items survive `h4b.reset()` in the same browser session — for example, a declared visitor profile or language preference. Carried items enter the new conversation at revision 1 with old `evidence` and `turnId` stripped (since the previous thread's messages no longer exist), while keeping `origin`, `confidence`, `attrs`, `scope` and `locked`. When `persist` is on, they are backed by a `reset: 'keep'` plugin slot (ADR 0026) and inherit storage encryption, TTL, consent and `tab-sync`.
 
 ## Protections
 
