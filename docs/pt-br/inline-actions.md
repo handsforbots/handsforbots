@@ -147,7 +147,8 @@ const resto = pipe.end()
 ## Segurança
 
 - **Allowlist no servidor e no cliente:** passe `known` em `inlineActions()` no servidor e `allow` em `inlineActionsPlugin()` no cliente.
-- **Passagem obrigatória pelo `ActionRegistry`:** toda ação passa por `ActionRegistry.invoke` (`exposeTo: ['assistant']`, `action.before`, validação por `input` Standard Schema ou `validateJsonSchema(parameters)`).
+- **Passagem obrigatória pelo `ActionRegistry`:** toda ação passa por `ActionRegistry.invoke` (`exposeTo: ['assistant']`, `assistantChannels`, `action.before`, validação por `input` Standard Schema ou `validateJsonSchema(parameters)`).
+- **Manter ações inline-only fora de `body.tools`:** defina `assistantChannels: ['inline']` em ações *fire-and-forget* para que `actions.describe('assistant')` não as anuncie em `request.actions` / `tools` do transporte e recuse `action.call` round-trip. Defina `assistantChannels: ['tool']` para restringir uma ação apenas a tool calls round-trip. O padrão é `['tool', 'inline']`.
 - **Sem ações `destructive` ou `confirm: 'always'`:** bloqueadas no canal inline (`inline-action.rejected` com `reason: 'destructive'`); exigem `action.call` explícito.
 - **Anti-spam e proteção JSON:** `maxPerMessage` (padrão `20`), `maxMarkerLength` (padrão `1024`), `maxDepth` (padrão `16`) e rejeição de chaves `__proto__`/`constructor`/`prototype`.
 - **Nunca reexecutado no restore:** comandos inline são estímulos efêmeros de stream, nunca gravados como histórico reexecutável — restaurar do storage ou `tab-sync` nunca os dispara novamente.

@@ -147,7 +147,8 @@ const tail = pipe.end()
 ## Security
 
 - **Allowlist on server and client:** pass `known` to `inlineActions()` on the server and `allow` to `inlineActionsPlugin()` on the client.
-- **`ActionRegistry` enforcement:** every inline action runs through `ActionRegistry.invoke` (`exposeTo: ['assistant']`, `action.before`, Standard Schema `input` or `validateJsonSchema(parameters)`).
+- **`ActionRegistry` enforcement:** every inline action runs through `ActionRegistry.invoke` (`exposeTo: ['assistant']`, `assistantChannels`, `action.before`, Standard Schema `input` or `validateJsonSchema(parameters)`).
+- **Keep inline-only actions out of `body.tools`:** set `assistantChannels: ['inline']` on fire-and-forget actions so `actions.describe('assistant')` omits them from `request.actions` / transport `tools` and rejects round-trip `action.call`. Set `assistantChannels: ['tool']` to restrict an action to round-trip tool calls only. Default is `['tool', 'inline']`.
 - **No `destructive` or `confirm: 'always'` actions:** blocked on the inline channel (`inline-action.rejected` with `reason: 'destructive'`); use explicit `action.call` instead.
 - **Anti-spam & JSON hardening:** `maxPerMessage` (default `20`), `maxMarkerLength` (default `1024`), `maxDepth` (default `16`), and rejection of `__proto__`/`constructor`/`prototype` keys.
 - **Never re-executed on restore:** inline actions are ephemeral stream stimuli, never stored as replayable history — restoring from storage or `tab-sync` never re-runs them.

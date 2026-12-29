@@ -266,6 +266,13 @@ export type JsonPatchOperation = {
 /** Who asked for an action. Trust: user > assistant > agent. */
 export type Origin = 'user' | 'assistant' | 'agent'
 
+/**
+ * How the assistant may invoke an action:
+ * - `'tool'`: advertised in `request.actions` / transport `tools` and callable via round-trip `action.call`.
+ * - `'inline'`: fire-and-forget via `@handsforbots/inline-actions` (ADR 0031), without round-trip.
+ */
+export type AssistantChannel = 'tool' | 'inline'
+
 export type ConfirmPolicy = 'never' | 'destructive' | 'always'
 
 export type ActionDefinition<I = any, O = unknown> = {
@@ -281,6 +288,13 @@ export type ActionDefinition<I = any, O = unknown> = {
   destructive?: boolean
   /** Origins allowed to call it. Default: all. */
   exposeTo?: Origin[]
+  /**
+   * Assistant invocation channels allowed for this action. Default: `['tool', 'inline']`.
+   * Set `['inline']` for fire-and-forget inline actions so their schemas are not
+   * advertised in `request.actions` / transport `tools` and round-trip `action.call`
+   * is rejected. Set `['tool']` to disallow inline invocation.
+   */
+  assistantChannels?: readonly AssistantChannel[]
   /** Does not change anything (lets agents call it more freely). */
   readOnly?: boolean
   /** Short sentence used when the action runs as a direct command. */
@@ -289,6 +303,8 @@ export type ActionDefinition<I = any, O = unknown> = {
 
 export type ActionCallContext = {
   origin: Origin
+  /** Assistant invocation channel (`'tool'` for `action.call`, `'inline'` for inline actions). */
+  channel?: AssistantChannel
   callId: string
   signal?: AbortSignal
   /** Shows or updates a UI surface (e.g. a gallery) in the reply that triggered the action. */

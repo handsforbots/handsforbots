@@ -471,4 +471,59 @@ describe('@handsforbots/inline-actions', () => {
     expect(handler).not.toHaveBeenCalled()
     expect(h4b.messages).toHaveLength(2)
   })
+
+  it('respects ActionDefinition.assistantChannels: runs inline-only actions without advertising them, and rejects tool-only actions', async () => {
+    const calls: Array<{ name: string; channel?: string }> = []
+    const rejected: Array<{ name?: string; reason: string }> = []
+    const h4b = createH4B({
+      memory: false,
+      onError: () => {},
+      actions: [
+        {
+          name: 'stage_show',
+          description: 'Inline-only stage action',
+          exposeTo: ['assistant'],
+          assistantChannels: ['inline'],
+          handler: (_args, call) => {
+            calls.push({ name: 'stage_show', channel: call.channel })
+            return 'ok'
+          },
+        },
+        {
+          name: 'roundtrip_tool',
+          description: 'Tool-only action',
+          exposeTo: ['assistant'],
+          assistantChannels: ['tool'],
+          handler: (_args, call) => {
+            calls.push({ name: 'roundtrip_tool', channel: call.channel })
+            return 'ok'
+          },
+        },
+      ],
+      plugins: [inlineActionsPlugin()],
+    })
+    h4b.on('inline-action.rejected', (e) => rejected.push({ name: e.name, reason: e.reason }))
+    await h4b.start()
+
+    // Inline-only action is omitted from describe('assistant') (transport tools)
+    expect(h4b.actions.describe('assistant').map((a) => a.name)).toEqual(['roundtrip_tool'])
+
+    await h4b.push([
+      { type: 'message.start', messageId: 'm1' },
+      { type: 'message.delta', messageId: 'm1', delta: 'Veja isso.' },
+      {
+        type: 'message.inline_actions',
+        messageId: 'm1',
+        actions: [
+          { at: 0, name: 'stage_show', args: {} },
+          { at: 0, name: 'roundtrip_tool', args: {} },
+        ],
+      },
+      { type: 'message.end', messageId: 'm1' },
+    ])
+    await flush()
+
+    expect(calls).toEqual([{ name: 'stage_show', channel: 'inline' }])
+    expect(rejected).toEqual([{ name: 'roundtrip_tool', reason: 'forbidden' }])
+  })
 })

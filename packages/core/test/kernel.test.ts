@@ -744,4 +744,75 @@ describe('input while busy (ADR 0011)', () => {
     await h4b.interrupt()
     expect(h4b.messages.map((m) => m.role)).toEqual(['user'])
   })
+
+  describe('assistantChannels (tool vs inline)', () => {
+    it('omits inline-only actions from describe(assistant) and TurnRequest.actions, and rejects round-trip action.call', async () => {
+      const ran: Array<{ name: string; channel?: string }> = []
+      const transport = scripted([
+        [
+          { type: 'action.call', callId: 'c1', name: 'stage_show', args: { preset: 'explode' } },
+          { type: 'action.call', callId: 'c2', name: 'lookup', args: {} },
+        ],
+        [{ type: 'message.delta', messageId: 'm1', delta: 'done' }],
+      ])
+      const h4b = await createH4B({
+        plugins: [transportPlugin(transport)],
+        actions: [
+          {
+            name: 'stage_show',
+            description: 'Update stage inline',
+            exposeTo: ['assistant'],
+            assistantChannels: ['inline'],
+            handler: (_args, call) => {
+              ran.push({ name: 'stage_show', channel: call.channel })
+              return 'shown'
+            },
+          },
+          {
+            name: 'lookup',
+            description: 'Tool round-trip',
+            exposeTo: ['assistant'],
+            assistantChannels: ['tool'],
+            handler: (_args, call) => {
+              ran.push({ name: 'lookup', channel: call.channel })
+              return 'found'
+            },
+          },
+          {
+            name: 'both',
+            description: 'Default channels',
+            exposeTo: ['assistant', 'agent'],
+            handler: () => 'ok',
+          },
+          {
+            name: 'none',
+            description: 'No assistant channels',
+            exposeTo: ['assistant'],
+            assistantChannels: [],
+            handler: () => 'never',
+          },
+        ],
+      }).start()
+
+      expect(h4b.actions.describe('assistant').map((a) => a.name)).toEqual(['lookup', 'both'])
+      expect(h4b.actions.describe('assistant', { channel: 'inline' }).map((a) => a.name)).toEqual(['stage_show', 'both'])
+      expect(h4b.actions.describe('agent').map((a) => a.name)).toEqual(['both'])
+
+      await h4b.ask('oi')
+      expect(transport.requests[0]!.actions.map((a) => a.name)).toEqual(['lookup', 'both'])
+      // `stage_show` was rejected as forbidden on round-trip `action.call`; `lookup` ran with channel 'tool'
+      expect(ran).toEqual([{ name: 'lookup', channel: 'tool' }])
+      const toolErrors = h4b.messages.filter((m) => m.role === 'tool' && m.name === 'stage_show')
+      expect(toolErrors).toHaveLength(1)
+      expect(toolErrors[0]).toMatchObject({ error: expect.stringContaining('via tool') })
+
+      // `lookup` (tool-only) cannot be invoked via inline channel; `none` cannot via either
+      await expect(h4b.actions.invoke('lookup', {}, { origin: 'assistant', channel: 'inline', callId: 'i1' })).rejects.toMatchObject({ code: 'forbidden' })
+      await expect(h4b.actions.invoke('none', {}, { origin: 'assistant', channel: 'inline', callId: 'i2' })).rejects.toMatchObject({ code: 'forbidden' })
+      await expect(h4b.actions.invoke('none', {}, { origin: 'assistant', channel: 'tool', callId: 'i3' })).rejects.toMatchObject({ code: 'forbidden' })
+      // `stage_show` runs fine when invoked with channel 'inline'
+      await expect(h4b.actions.invoke('stage_show', { preset: 'explode' }, { origin: 'assistant', channel: 'inline', callId: 'i4' })).resolves.toBe('shown')
+      expect(ran.at(-1)).toEqual({ name: 'stage_show', channel: 'inline' })
+    })
+  })
 })

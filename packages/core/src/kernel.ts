@@ -1318,6 +1318,7 @@ export class H4B {
     try {
       const result = await this.actions.invoke(call.name, call.args, {
         origin,
+        ...(origin === 'assistant' ? { channel: 'tool' as const } : {}),
         callId: call.id,
         signal: abortSignal,
         surface: (surface) => this.applyStimulus(turnId, { type: 'ui.surface', ...surface }, round),

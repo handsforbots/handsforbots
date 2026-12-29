@@ -248,7 +248,10 @@ function apply(ctx: PluginContext, options: InlineActionsPluginOptions = {}) {
       reject(messageId, action.at, 'not_found', action.name)
       return
     }
-    if (def.exposeTo && !def.exposeTo.includes('assistant')) {
+    if (
+      (def.exposeTo && !def.exposeTo.includes('assistant')) ||
+      (def.assistantChannels && !def.assistantChannels.includes('inline'))
+    ) {
       reject(messageId, action.at, 'forbidden', action.name)
       return
     }
@@ -261,7 +264,7 @@ function apply(ctx: PluginContext, options: InlineActionsPluginOptions = {}) {
 
     const callId = createId('inl')
     void app.actions
-      .invoke(action.name, action.args, { origin: 'assistant', callId, signal })
+      .invoke(action.name, action.args, { origin: 'assistant', channel: 'inline', callId, signal })
       .then(
         (result) => {
           ctx.emit('inline-action.invoked', {

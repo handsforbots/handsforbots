@@ -5,6 +5,7 @@ import type {
   ActionCallContext,
   ActionDefinition,
   ActionDescriptor,
+  AssistantChannel,
   Confirmer,
   Origin,
 } from './types.js'
@@ -63,14 +64,21 @@ export class ActionRegistry {
     return origin ? all.filter((a) => isExposed(a, origin)) : all
   }
 
-  /** Descriptors (name, description, JSON Schema) for a given origin. */
-  describe(origin: Origin): ActionDescriptor[] {
-    return this.list(origin).map((action) => ({
-      name: action.name,
-      description: action.description,
-      parameters: action.parameters ??
-        toJsonSchema(action.input) ?? { type: 'object', properties: {} },
-    }))
+  /**
+   * Descriptors (name, description, JSON Schema) for a given origin.
+   * For `'assistant'`, defaults to `channel: 'tool'` so inline-only actions
+   * are not advertised in `request.actions` / transport `tools`.
+   */
+  describe(origin: Origin, options?: { channel?: AssistantChannel }): ActionDescriptor[] {
+    const channel = origin === 'assistant' ? (options?.channel ?? 'tool') : undefined
+    return this.list(origin)
+      .filter((action) => !channel || supportsAssistantChannel(action, channel))
+      .map((action) => ({
+        name: action.name,
+        description: action.description,
+        parameters: action.parameters ??
+          toJsonSchema(action.input) ?? { type: 'object', properties: {} },
+      }))
   }
 
   subscribe(listener: () => void): () => void {
@@ -83,6 +91,9 @@ export class ActionRegistry {
     if (!action) throw new ActionError(`Action "${name}" is not available`, 'not_found')
     if (!isExposed(action, call.origin)) {
       throw new ActionError(`Action "${name}" is not exposed to ${call.origin}`, 'forbidden')
+    }
+    if (call.origin === 'assistant' && call.channel && !supportsAssistantChannel(action, call.channel)) {
+      throw new ActionError(`Action "${name}" is not exposed to assistant via ${call.channel}`, 'forbidden')
     }
 
     const invocation = await this.before({ name, args: args ?? {}, origin: call.origin, callId: call.callId })
@@ -127,6 +138,10 @@ export class ActionRegistry {
 
 function isExposed(action: ActionDefinition, origin: Origin): boolean {
   return !action.exposeTo || action.exposeTo.includes(origin)
+}
+
+function supportsAssistantChannel(action: ActionDefinition, channel: AssistantChannel): boolean {
+  return !action.assistantChannels || action.assistantChannels.includes(channel)
 }
 
 function needsConfirmation(action: ActionDefinition): boolean {
