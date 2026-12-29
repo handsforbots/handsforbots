@@ -130,29 +130,57 @@ export function webAudioPlayer(options: WebAudioPlayerOptions = {}): AudioPlayer
 
       let released = false
       let tailTimer: ReturnType<typeof setTimeout> | undefined
+      let fadeTimer: ReturnType<typeof setTimeout> | undefined
+      let finishFade: (() => void) | undefined
       const release = () => {
         if (released) return
         released = true
         clearTimeout(tailTimer)
+        clearTimeout(fadeTimer)
         live.delete(release)
         try {
           source.stop()
         } catch {}
         gain.disconnect()
         chain.dispose?.()
+        finishFade?.()
       }
       live.add(release)
 
       await new Promise<void>((resolve) => {
         const done = () => {
+          finishFade = undefined
           play.signal?.removeEventListener('abort', abort)
           resolve()
         }
         const abort = () => {
+          const fadeMs =
+            play.signal?.reason !== 'immediate' &&
+            typeof play.fadeOutMs === 'number' &&
+            Number.isFinite(play.fadeOutMs) &&
+            play.fadeOutMs > 0
+              ? play.fadeOutMs
+              : 0
+          if (fadeMs > 0 && !released) {
+            const now = ctx.currentTime
+            try {
+              gain.gain.cancelScheduledValues?.(now)
+              gain.gain.setValueAtTime?.(gain.gain.value, now)
+              gain.gain.linearRampToValueAtTime?.(0, now + fadeMs / 1000)
+            } catch {}
+            finishFade = done
+            clearTimeout(fadeTimer)
+            fadeTimer = setTimeout(() => {
+              release()
+              done()
+            }, fadeMs)
+            return
+          }
           release()
           done()
         }
         source.onended = () => {
+          if (finishFade) return
           // The speech is over; the effects ring out on their own.
           tailTimer = setTimeout(release, ((chain.tail ?? 0) + 0.1) * 1000)
           done()

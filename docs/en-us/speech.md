@@ -529,6 +529,45 @@ await v.setProviders({
 })
 ```
 
+## Waiting filler sounds
+
+When a spoken reply takes a second or two to start (waiting for the model's first tokens or for local synthesis of the first sentence), `voice({ fillers })` can play short waiting interjections — `"uhh..."`, `"let me see..."`, `"well..."` — so the pause feels natural instead of frozen ([ADR 0032](../adr/0032-sons-de-espera.md)).
+
+Fillers are **off by default** and ship **no built-in sound list**: what sounds natural depends on the language, persona, and voice, so always audition your own recordings or phrases.
+
+```ts
+voice({
+  language: 'en-US',
+  tts: [piper, webSpeechTTS()],
+  fillers: {
+    sounds: {
+      'en-US': [
+        // Recorded: best for non-word sounds ("uhh", "hmm", breaths)
+        { id: 'uhh', moment: 'thinking', url: '/audio/uhh.ogg', echoText: 'uh', weight: 2 },
+        // Generated: synthesized ahead of time by the active TTS (requires `synthesize`)
+        { id: 'let-me-see', moment: 'thinking', text: 'let me see...', rate: 0.85 },
+        { id: 'well', moment: 'opening', url: '/audio/well.ogg', echoText: 'well' },
+      ],
+    },
+    probability: 0.5,
+    thinking: { delayMs: 700 },
+    opening: { delayMs: 400 },
+    effectsOnRecorded: true,
+  },
+})
+```
+
+- **Two origins in the same list:** recorded (`url` or pre-loaded `audio: SpeechAudio | Blob | ArrayBuffer`) and generated (`text`, with optional `rate` multiplier). Non-word interjections usually sound much better **recorded** than synthesized by neural TTS (which tends to spell out strings like `"mhm"` or sound mechanical). For generated sounds, lowering `rate` (e.g. `0.7`) stretches phonemes more naturally than repeating letters.
+- **Language lookup:** exact BCP 47 tag (case-insensitive, e.g. `'pt-BR'`) first, then primary subtag (`'pt'`).
+- **Two moments:**
+  - `thinking` (default `delayMs: 700`): after the user's turn is received and before the model sends any text.
+  - `opening` (default `delayMs: 400`): while the first sentence of the reply is being synthesized.
+- **Avoiding verbal tics:** default `probability` is `0.5` (a per-moment `probability` overrides the global one; `0` never plays, `1` always plays when eligible), default `maxPerTurn` is `1` (set `2` to allow both `thinking` and `opening` in a very slow turn, still at most one per moment), and the last played sound is never repeated when at least two candidates are ready.
+- **Never delays the reply:** fillers run outside `speechQueue` and `tracks`. If the reply arrives or finishes synthesizing before `delayMs`, the filler is cancelled. If a filler is already playing when the reply is ready, it finishes naturally only if at most `graceMs` (default `200`) remain; otherwise `AudioPlayer` fades it out linearly over `fadeOutMs` (default `80`) and starts the reply right away.
+- **Isolation, echo, and barge-in:** fillers only play when `willSpeakReplies()` is true (never in text mode). They never enter history, captions (`voice.word`), `voice.speech`, `voice.track`, model requests, or `interrupt.before`. They feed `recentSpeech()` for the echo filter (`text` on generated sounds; optional `echoText` on recorded sounds) and update `levelGate` so the bot does not learn its own voice. If the user starts speaking again, the filler stops immediately without counting as an interrupted reply (`interrupted` stays `false`).
+- **Preloading, effects, consent, and runtime updates:** recorded sounds are fetched/decoded and generated sounds are pre-synthesized when the preferred TTS is ready; `setTTS()` and `setLanguage()` regenerate only generated sounds; `setFillers(options | false | null)` toggles or replaces them at runtime; `unload('fillers' | 'tts' | 'all')` clears the cache. Active `effects` apply to fillers too (set `effectsOnRecorded: false` to skip effects on recorded audio). Load errors and browser `output-blocked` skip the sound silently without setting `state.error`.
+- **UI state and debugging:** while a filler plays, `getState().filling` is `true`, `getState().phase` is `'botFilling'`, and `getState().speaking` stays `false` — so an animated character knows audio is playing (and receives it on the same `AudioPlayer` output node) without treating it as the reply. Every start, end, cut, skip (`probability`, `reply-arrived`, `reply-ready`, `no-audio`, `turn-limit`, `not-speaking-replies`, `output-blocked`, `cancelled`), and `load-error` emits `'voice.filler'`.
+
 ## Writing a provider
 
 ```ts

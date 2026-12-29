@@ -530,6 +530,45 @@ await voz.setProviders({
 })
 ```
 
+## Sons de espera
+
+Quando uma resposta falada leva um ou dois segundos para começar (esperando os primeiros tokens do modelo ou a síntese local da primeira frase), `voice({ fillers })` pode soltar interjeições curtas — `"ééé..."`, `"deixa eu ver..."`, `"bom..."` — para a pausa soar natural em vez de travada ([ADR 0032](../adr/0032-sons-de-espera.md)).
+
+O recurso vem **desligado por padrão** e **sem lista pronta embutida**: o que soa natural varia muito conforme idioma, persona e voz (por exemplo, *"hum, hum"* soa como negação em português), então vale sempre ouvir suas próprias gravações ou frases antes de publicar.
+
+```ts
+voice({
+  language: 'pt-BR',
+  tts: [piper, webSpeechTTS()],
+  fillers: {
+    sounds: {
+      'pt-BR': [
+        // Gravado: recomendado para interjeições sem palavra ("ééé", "hmm", suspiros)
+        { id: 'eee', moment: 'thinking', url: '/audio/eee.ogg', echoText: 'é', weight: 2 },
+        // Gerado: pré-sintetizado pelo TTS ativo (exige provedor com `synthesize`)
+        { id: 'deixa-eu-ver', moment: 'thinking', text: 'deixa eu ver...', rate: 0.85 },
+        { id: 'bom', moment: 'opening', url: '/audio/bom.ogg', echoText: 'bom' },
+      ],
+    },
+    probability: 0.5,
+    thinking: { delayMs: 700 },
+    opening: { delayMs: 400 },
+    effectsOnRecorded: true,
+  },
+})
+```
+
+- **Duas origens na mesma lista:** gravado (`url` ou `audio: SpeechAudio | Blob | ArrayBuffer` já carregado) e gerado (`text`, com multiplicador `rate` opcional). Interjeições sem palavra costumam sair muito melhor **gravadas** do que sintetizadas por TTS neural (que tende a soletrar *"mhm"* ou soar mecânico). Nos gerados, reduzir `rate` (ex.: `0.7`) alonga fonemas melhor do que repetir letras.
+- **Busca por idioma:** tenta primeiro a tag BCP 47 exata (sem diferenciar caixa, ex.: `'pt-BR'`) e depois o subtag principal (`'pt'`).
+- **Dois momentos:**
+  - `thinking` (padrão `delayMs: 700`): depois que o turno da pessoa é recebido e antes de chegar texto do modelo.
+  - `opening` (padrão `delayMs: 400`): enquanto a primeira frase da resposta está sendo sintetizada.
+- **Sem virar cacoete:** a probabilidade padrão é `0.5` (`probability` por momento sobrescreve a geral; `0` nunca toca, `1` toca sempre que couber), `maxPerTurn` padrão é `1` (use `2` para permitir `thinking` e `opening` em turnos muito lentos, ainda no máximo um por momento), e o último som tocado nunca se repete quando há dois ou mais candidatos prontos.
+- **Nunca atrasa a resposta:** os sons de espera rodam fora de `speechQueue` e de `tracks`. Se a resposta chega ou termina de sintetizar antes do `delayMs`, o som é cancelado. Se já começou quando a resposta fica pronta, termina normalmente só se faltarem até `graceMs` (padrão `200`); senão o `AudioPlayer` faz um fade-out linear de `fadeOutMs` (padrão `80`) e começa a resposta logo em seguida.
+- **Isolamento, eco e interrupção:** só toca quando `willSpeakReplies()` é verdadeiro (nunca em modo texto). Fica fora do histórico, das legendas (`voice.word`), de `voice.speech`, `voice.track`, do que o modelo recebe e do cálculo de `interrupt.before`. Entra no `recentSpeech()` do filtro de eco (`text` nos gerados; `echoText` opcional nos gravados) e atualiza o `levelGate` para o bot não aprender a própria voz. Se a pessoa volta a falar, o som para na hora sem contar como resposta interrompida (`interrupted` continua `false`).
+- **Pré-carregamento, efeitos, consentimento e troca em runtime:** gravados são baixados/decodificados e gerados são pré-sintetizados quando o TTS preferido fica pronto; `setTTS()` e `setLanguage()` refazem apenas os gerados; `setFillers(opções | false | null)` liga, desliga ou troca em tempo de execução; `unload('fillers' | 'tts' | 'all')` limpa o cache. Os `effects` ativos passam pelos sons de espera (use `effectsOnRecorded: false` para não aplicar nos gravados). Falhas ao carregar ou bloqueio de áudio do navegador (`output-blocked`) pulam o som sem gerar `state.error`.
+- **Estado para a interface e depuração:** enquanto um som de espera toca, `getState().filling` é `true`, `getState().phase` é `'botFilling'` e `getState().speaking` continua `false` — assim um personagem animado sabe que há som saindo (e recebe o áudio no mesmo nó de saída do `AudioPlayer`) sem achar que é a resposta. Todo início, fim, corte, pulo (`probability`, `reply-arrived`, `reply-ready`, `no-audio`, `turn-limit`, `not-speaking-replies`, `output-blocked`, `cancelled`) e `load-error` sai no evento `'voice.filler'`.
+
 ## Escrevendo um provedor
 
 ```ts

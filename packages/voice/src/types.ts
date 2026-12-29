@@ -258,6 +258,8 @@ export type PlayOptions = {
   /** Gain in decibels. */
   gainDb?: number
   signal?: AbortSignal
+  /** Linear fade-out duration (ms) when `signal` aborts. Default 0 (immediate stop). */
+  fadeOutMs?: number
   /**
    * Called when the sound starts, with a clock: seconds heard since then
    * (`webAudioPlayer`: `AudioContext.currentTime`, so it stops while the

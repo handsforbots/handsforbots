@@ -519,6 +519,8 @@ Em 2026-12-10, no mesmo app: o `menu` lê valores ditos numa frase (`slots` depo
 
 Em 2026-12-25 ([ADR 0030](./docs/adr/0030-midia-nas-mensagens.md)): mídia nas mensagens do assistente seguindo o mesmo modelo de fontes e citações. `MediaPart` ganhou `id?`, `alt?`, `caption?`, `width?` e `height?`; partes de mídia com o mesmo `id` substituem-se no lugar e não quebram a `TextPart` em streaming. Novos helpers no core: `mediaOf`, `isMediaPart`, `toMediaPart`, `safeMediaUrl` (http(s) absoluta sem credenciais nem `#âncora`, com `hosts`) e `inlineMedia` / `stripInlineMedia` (remove marcadores `[m1]` e descarta alucinados fora do allowlist sem vazar para a UI). Novo evento AG-UI `CUSTOM_EVENTS.media = 'h4b.media'` (`{ messageId?, media }`), e o `widget` renderiza `alt`, dimensões, `<figcaption>` em texto puro e atualização no lugar por `id`.
 
+Em 2026-12-28 ([ADR 0032](./docs/adr/0032-sons-de-espera.md)): sons de espera (`fillers`) no `@handsforbots/voice` para preencher a espera pelo modelo (`thinking`, padrão `700 ms`) e pela síntese da primeira frase (`opening`, padrão `400 ms`). Desligado por padrão e sem lista embutida; aceita áudios gravados (`url` ou `audio`, com `echoText` para o filtro de eco) e gerados (`text`, com `rate` opcional) na mesma lista por idioma, pré-carregados em cache. Roda fora de `speechQueue`/`tracks` (fora do histórico, legendas e `spoken`), nunca atrasa a resposta (janela de graça de `200 ms` + fade-out de `80 ms` no `AudioPlayer`), para na hora quando a pessoa volta a falar sem contar como interrupção, respeita consentimento/`unload()`/`output-blocked`, expõe `filling` e fase `'botFilling'` mantendo `speaking: false`, adiciona `setFillers()` e `setLanguage()`, e emite `voice.filler` para depuração.
+
 ### Prioritário: revisão de XSS
 
 Antes da 1.0, revisar o H4B contra XSS, de ponta a ponta. A cripto do `storage-local` só limita o tempo em que a conversa fica legível; um script injetado na página lê o cookie da chave (não pode ser `HttpOnly`, o JavaScript precisa dela), chama o `backendKey` com as credenciais da sessão e lê `h4b.messages` em memória. Pontos a revisar:
@@ -702,6 +704,7 @@ P3 — reavaliar com demanda
 
 | Data | Alteração |
 |------|-----------|
+| 2026-12-28 | Sons de espera (`fillers`) no `@handsforbots/voice`: áudios gravados e gerados por idioma, momentos `thinking`/`opening`, pré-carregamento, `graceMs`/`fadeOutMs` no `AudioPlayer`, `setFillers()`/`setLanguage()`, `filling`/`botFilling` e `voice.filler` (ADR 0032) |
 | 2026-12-10 | `menu`: `slots`, `trigger`, placeholders tipados (`{item:number}`), conjuntos ativáveis (`sets`, `enable`/`disable`/`define`) e os parsers `parseNumber`, `parseMoney`, `parseQuantity` |
 | 2026-12-10 | Core fora do navegador (ADR 0029): `unmatched: 'drop'` e fase `unmatched`, `setIdSource`, `cloneJson`, `safeSourceUrl` que falha fechado; guia `outside-the-browser.md` |
 | 2026-12-04 | Dores de um app em produção (polvo): `memory` com `compact: false` sem resumo antigo e salvando por `persist()` (ADR 0009); slot que sobrevive ao `reset()` (`reset: 'keep'`, ADR 0026); seções do servidor no estado explícito, escritas no stream e lidas tipadas (ADR 0027); chave de idempotência por requisição (`requestId`), `retry` antes do primeiro evento e `readAguiSignals` no AG-UI, `@handsforbots/core/schema` para validar tool calls no backend (ADR 0028) |

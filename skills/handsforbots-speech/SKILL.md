@@ -118,6 +118,16 @@ fx.set({ version: 1, effects: [{ type: 'lowpass', frequency: 900 }, { type: 'rev
 ## Bridges
 
 - `toSSML(text, prosody, { language?, voice?, pitch: 'st' | '%', fragment? })` for cloud engines; use `pitch: '%'` for Polly. With `httpTTS({ prosody: true, body: (text, o) => ({ ssml: toSSML(text, o.prosody) }) })` the server receives SSML. Only prosody exists in SSML.
+
+## Waiting filler sounds
+
+- `voice({ fillers })` (off by default, no built-in list; ADR 0032) plays short interjections while waiting for the model (`thinking`, default `delayMs: 700`) or first-sentence synthesis (`opening`, default `delayMs: 400`).
+- Per-language lists (`sounds: Record<string, FillerSound[]>`, exact BCP 47 match then primary subtag) mix **recorded** (`{ url, echoText?, moment, weight? }` or `{ audio: SpeechAudio | Blob | ArrayBuffer, ... }`) and **generated** (`{ text, rate?, echoText?, moment, weight? }`, requires a TTS with `synthesize`). Non-word sounds ("uhh", "hmm") usually sound much better recorded than synthesized; for generated ones, a lower `rate` (e.g. `0.7`) stretches phonemes better than repeating letters.
+- Defaults: `probability: 0.5` (per-moment overrides global), `maxPerTurn: 1` (up to `2`), no repeating the last sound when ≥ 2 candidates exist, `effectsOnRecorded: true`, `graceMs: 200`, `fadeOutMs: 80`.
+- Runs outside `speechQueue` and `tracks`: never enters history, captions (`voice.word`), `voice.speech`, `voice.track`, model requests, or `interrupt.before`. Feeds `recentSpeech()` for the echo filter (`echoText` on recorded, `text` on generated) and updates `spokeUntil` for `levelGate`.
+- Only plays when `willSpeakReplies()` is true. Never delays the reply (cancels before `delayMs`; finishes if ≤ `graceMs` remain, otherwise fades out over `fadeOutMs`). Stops immediately when the user speaks again without setting `interrupted` or calling `interrupt()`.
+- Preloads when voice loads; `voice.setFillers(opts | false | null)` swaps/toggles at runtime; `voice.setTTS()` and `voice.setLanguage()` regenerate generated fillers; `voice.unload('fillers' | 'tts' | 'all')` clears cache. Load errors and `output-blocked` skip silently and emit `voice.filler` (`start`, `end`, `skip`, `load-error`).
+- UI state: `getState().filling` is `true` and `getState().phase` is `'botFilling'` while a filler plays, while `speaking` stays `false` (so animated avatars know audio is playing without treating it as the reply).
 - `toFFmpeg(chain | preset, { sampleRate })` → `{ filter, warnings, args(input, output), command(input, output) }` to apply the same chain on a server or in a build script. It validates the chain and throws on any problem (prosody rate 0.25–4, pitch ±24 st, volume ±24 dB, at most 32 effects). Run `execFile('ffmpeg', args(input, output))`, never through a shell (`command` is deprecated); paths starting with `-` are refused; a custom `ffmpeg(params)` must return one filter without `,;[]'"` or line breaks. Read `warnings`: some effects are approximations, `ringmod` is skipped.
 - `fx.render(audio)` renders offline (tails included) for pre-generated lines or downloads.
 

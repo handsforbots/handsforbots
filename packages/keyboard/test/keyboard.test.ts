@@ -25,6 +25,8 @@ function fakeVoice(mode: VoiceState['mode'] = 'push-to-talk', speaking = false) 
     loadSpeech: vi.fn(async () => true),
     setTTS: vi.fn(async () => {}),
     setEffects: vi.fn(),
+    setFillers: vi.fn(),
+    setLanguage: vi.fn(),
     unlockAudio: vi.fn(),
     willSpeakReplies: () => false,
     checkNoise: vi.fn(async () => undefined),

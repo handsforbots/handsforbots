@@ -93,4 +93,20 @@ export {
   type WordTiming,
 } from './words.js'
 export type { ChunkRange, SpeechPosition, VoiceWordEvent } from './word-run.js'
+export {
+  DEFAULT_FILLER_FADE_OUT_MS,
+  DEFAULT_FILLER_GRACE_MS,
+  DEFAULT_FILLER_MAX_PER_TURN,
+  DEFAULT_FILLER_PROBABILITY,
+  DEFAULT_OPENING_DELAY_MS,
+  DEFAULT_THINKING_DELAY_MS,
+  type FillerMoment,
+  type FillerMomentOptions,
+  type FillerSkipReason,
+  type FillerSound,
+  type GeneratedFiller,
+  type RecordedFiller,
+  type VoiceFillerEvent,
+  type VoiceFillersOptions,
+} from './fillers.js'
 export * from './types.js'

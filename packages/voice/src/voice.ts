@@ -1,4 +1,5 @@
 import { definePlugin, textOf, type AssistantMessage, type PluginContext } from '@handsforbots/core'
+import { createFillerController, type FillerController, type VoiceFillerEvent, type VoiceFillersOptions } from './fillers.js'
 import { planProsody, webAudioPlayer, type ProsodyPlan } from './player.js'
 import { textEchoFilter } from './providers/echo.js'
 import { checkNoise, type NoiseReport, type NoiseThresholds } from './providers/noise.js'
@@ -28,8 +29,8 @@ export type VoiceMode = 'push-to-talk' | 'hands-free'
 export type InputModality = 'keyboard' | 'voice'
 /** `auto`: answer with voice when the user spoke, with text when they typed. */
 export type OutputPreference = 'auto' | 'voice' | 'text'
-/** What the conversation is doing, for UIs to draw (ADR 0011). */
-export type VoicePhase = 'idle' | 'listening' | 'userSpeaking' | 'waitingEndOfTurn' | 'botSpeaking'
+/** What the conversation is doing, for UIs to draw (ADR 0011, ADR 0032). */
+export type VoicePhase = 'idle' | 'listening' | 'userSpeaking' | 'waitingEndOfTurn' | 'botFilling' | 'botSpeaking'
 
 /** Where a speech provider is: providers without `load` are `ready` from the start. */
 export type TtsStatus = {
@@ -67,6 +68,8 @@ export type VoiceState = {
   phase: VoicePhase
   listening: boolean
   speaking: boolean
+  /** A waiting filler sound is playing (ADR 0032). `speaking` stays false until the reply itself starts. */
+  filling: boolean
   /** Live transcript while the user speaks (hands-free: the whole pending turn). */
   partial: string
   /**
@@ -279,10 +282,10 @@ export type VoiceService = {
   setTTS(tts: TextToSpeech | TextToSpeech[]): Promise<void>
   /**
    * Unloads models/resources for matching providers (`'all'`, `'stt'`, `'tts'`,
-   * `'align'`, or a provider `name`), stopping active speech/listening for those
+   * `'align'`, `'fillers'`, or a provider `name`), stopping active speech/listening for those
    * roles and resetting `ttsStatus` so unloaded TTS models can reload on next use.
    */
-  unload(target?: 'all' | 'stt' | 'tts' | 'align' | string): Promise<void>
+  unload(target?: 'all' | 'stt' | 'tts' | 'align' | 'fillers' | string): Promise<void>
   /** Dynamically swaps or disables (`false`) STT, TTS, or aligner providers, unloading replaced ones. */
   setProviders(patch: {
     stt?: SpeechToText | SpeechToText[] | false
@@ -291,6 +294,10 @@ export type VoiceService = {
   }): Promise<void>
   /** Replaces the speech effects, or turns them off (`null`). */
   setEffects(effects: SpeechEffects | null): void
+  /** Replaces or disables (`false` / `null`) waiting filler sounds at runtime (ADR 0032). */
+  setFillers(fillers: VoiceFillersOptions | false | null): void
+  /** Changes the active BCP 47 language at runtime (regenerates cached generated fillers). */
+  setLanguage(language: string): void
   /** Allows audio playback: call it inside a click if speech may start long after it. */
   unlockAudio(): void
   /** Whether a reply arriving now would be spoken (`output` is `voice`, or `auto` after voice input). */
@@ -330,6 +337,8 @@ declare module '@handsforbots/core' {
     'voice.noise': VoiceNoiseEvent
     /** The level gate opened or closed its monitor, learned the user's level, or skipped learning. */
     'voice.level': VoiceLevelEvent
+    /** Waiting filler sounds: played, skipped, cut, or failed to load (ADR 0032). */
+    'voice.filler': VoiceFillerEvent
   }
 }
 
@@ -384,6 +393,11 @@ export type VoiceOptions = {
    * 0020), for captions. Off by default.
    */
   align?: WordAligner | WordAlignment | null
+  /**
+   * Short waiting interjections while waiting for the model or speech
+   * synthesis (ADR 0032). Off by default.
+   */
+  fillers?: VoiceFillersOptions | false | null
 }
 
 export type WordAlignment = {
@@ -436,7 +450,7 @@ async function supportedOf<T extends { isSupported(): boolean | Promise<boolean>
 }
 
 export async function createVoice(ctx: PluginContext, options: VoiceOptions): Promise<VoiceService> {
-  const language =
+  let language =
     options.language || (typeof document !== 'undefined' && document.documentElement.lang) || 'en-US'
   let sttProviders = await supportedOf(toArray(options.stt))
   const player = options.player ?? webAudioPlayer()
@@ -470,9 +484,11 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         ? 'waitingEndOfTurn'
         : s.speaking
           ? 'botSpeaking'
-          : s.listening
-            ? 'listening'
-            : 'idle'
+          : s.filling
+            ? 'botFilling'
+            : s.listening
+              ? 'listening'
+              : 'idle'
 
   let state: VoiceState = {
     supported: { stt: sttProviders.length > 0, tts: ttsProviders.length > 0 },
@@ -480,6 +496,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     phase: 'idle',
     listening: false,
     speaking: false,
+    filling: false,
     partial: '',
     interrupted: false,
     lastInput: 'keyboard',
@@ -1083,6 +1100,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
           onPartial(heard) {
             if (!isCurrent() || entry.stopping || entry.discarded) return
             const text = withoutBackground(withoutEcho(heard, false), false)
+            if (text.trim()) fillers.cancel('user')
             if (entry.held) return set({ partial: heldText(entry.held, text) })
             bargeInCheck(text, false)
             if (!handsFree) return set({ partial: text })
@@ -1113,6 +1131,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
               return
             }
             const held = entry.held
+            if (trimmed) fillers.cancel('user')
             if (held) {
               if (isCurrent()) set({ partial: '' })
               if (held.done || !trimmed) return
@@ -1341,6 +1360,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         }
         trace(p, { event: 'load.done', ms: Date.now() - startedAt })
         setStatus(p, { state: 'ready', loaded: statusOf(p).loaded, total: statusOf(p).total })
+        fillers.warmUp()
         return true
       })
       .catch((error) => {
@@ -1654,6 +1674,53 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
 
   const willSpeakReplies = () => state.output === 'voice' || (state.output === 'auto' && state.lastInput === 'voice')
 
+  /* Waiting filler sounds (ADR 0032): outside `speechQueue` and `tracks`. */
+  const fillers: FillerController = createFillerController(
+    {
+      getLanguage: () => language,
+      getVoiceName: () => options.voiceName,
+      getEffects: () => effects,
+      getPlayer: () => player,
+      getReadySynthesizer: () => {
+        const first = preferred()
+        return first && ready(first) && !!first.synthesize ? first : undefined
+      },
+      willSpeakReplies,
+      isReplySpeaking: () => state.speaking,
+      hasConsent: (purpose) => ctx.app.consent.granted(purpose),
+      onFillingChange: (filling) => {
+        if (state.filling !== filling) set({ filling })
+      },
+      registerEcho: (text) => {
+        const sentence: SpokenSentence = { text, startedAt: Date.now() }
+        recentSpeech().push(sentence)
+        return {
+          end() {
+            sentence.endedAt ??= Date.now()
+          },
+        }
+      },
+      onAudioEnded: () => {
+        spokeUntil = Date.now()
+      },
+      pauseMicForFiller: () => {
+        if (!bargeIn && active?.session) {
+          pausedForSpeech = true
+          active.session.abort()
+          return () => {
+            if (pausedForSpeech && !state.speaking) {
+              pausedForSpeech = false
+              if (wantListening && state.mode === 'hands-free') void startSession()
+            }
+          }
+        }
+        return () => {}
+      },
+      emit: (event) => ctx.emit('voice.filler', event),
+    },
+    options.fillers,
+  )
+
   /*
    * `whileLoading: 'hold'`: the kernel queue waits while replies would be
    * spoken and the preferred model is downloading. A failed model passes to
@@ -1678,7 +1745,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   listeners.add(syncHold)
   syncHold()
 
-  const speakChunk = (text: string, onSpoken?: () => void, at?: SpokenRange): Promise<void> => {
+  const speakChunk = (text: string, onSpoken?: () => void, at?: SpokenRange, isFirstOfReply = false): Promise<void> => {
     if (!preferred() || !text.trim()) {
       if (at && text.trim()) ctx.emit('voice.speech', { phase: 'skip', reason: 'no-provider', ...at })
       onSpoken?.()
@@ -1692,7 +1759,10 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     } catch (error) {
       job = Promise.reject(error)
     }
-    if (job instanceof Promise) job.catch(() => {})
+    if (job instanceof Promise) {
+      job.catch(() => {})
+      if (isFirstOfReply) fillers.onFirstChunkSynthesizing()
+    }
     speechQueue = speechQueue.then(async () => {
       let prepared: Prepared | undefined
       let sentence: SpokenSentence | undefined
@@ -1708,6 +1778,12 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         if (!prepared) {
           if (at) ctx.emit('voice.speech', { phase: 'skip', reason: 'no-provider', ...at })
           return onSpoken?.()
+        }
+        const waitFiller = fillers.beforeReplyPlay()
+        if (waitFiller) await waitFiller
+        if (controller.signal.aborted) {
+          if (at) ctx.emit('voice.speech', { phase: 'skip', reason: 'cancelled', ...at })
+          return
         }
         set({ speaking: true, tts: prepared.provider.name })
         ctx.emit('voice.speech', { phase: 'start', provider: prepared.provider.name, chars: text.length, ...at })
@@ -1784,6 +1860,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       tracks.set(messageId, track)
       if (tracks.size > 8) tracks.delete(tracks.keys().next().value!)
       if (state.interrupted) set({ interrupted: false })
+      fillers.onReplyTextArrived()
       ctx.emit('voice.track', { messageId, speak })
     }
     if (!track.speak || (message as AssistantMessage).interrupted) return
@@ -1794,9 +1871,10 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       const sentence = sentenceEnd(text, current.queued)
       const until = sentence > current.queued ? sentence : end ? text.length : -1
       if (until < 0) return
+      const isFirst = current.queued === 0
       const chunk = text.slice(current.queued, until)
       current.queued = until
-      void speakChunk(chunk, () => (current.spoken = until), { messageId, from: until - chunk.length, to: until })
+      void speakChunk(chunk, () => (current.spoken = until), { messageId, from: until - chunk.length, to: until }, isFirst)
     }
   }
 
@@ -1827,6 +1905,8 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       wantListening = true
       // Usually a click: the reply to come may be played long after it.
       unlockAudio()
+      // Pressing to talk stops any filler immediately without counting as an interrupted reply.
+      fillers.cancel('user')
       // Pressing to talk while the bot answers is a barge-in.
       if (bargeIn && botAnswering()) {
         bargedIn = true
@@ -1962,6 +2042,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       return speakChunk(text)
     },
     cancelSpeech() {
+      fillers.cancel('cancelled')
       speechController?.abort()
       speechController = undefined
       player.stop()
@@ -1999,6 +2080,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       followTraces(next)
       set({ supported: { ...state.supported, tts: next.length > 0 }, tts: next[0]?.name })
       publishStatus()
+      fillers.onTtsChanged()
       if (loadingWanted || loadStart === 'eager') void loadPreferred()
     },
     async unload(target = 'all') {
@@ -2006,6 +2088,12 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       const sttTargets = all || target === 'stt' ? [...sttProviders] : sttProviders.filter((p) => p.name === target)
       const ttsTargets = all || target === 'tts' ? [...ttsProviders] : ttsProviders.filter((p) => p.name === target)
       const unloadAligner = !!aligner && (all || target === 'align' || aligner.name === target)
+
+      if (all || target === 'fillers') {
+        fillers.unload('all')
+      } else if (ttsTargets.length > 0) {
+        fillers.unload('generated')
+      }
 
       if (sttTargets.length > 0 && (all || target === 'stt' || sttTargets.some((p) => p.name === state.stt))) {
         service.cancel()
@@ -2082,6 +2170,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
         followTraces(next)
         set({ supported: { ...state.supported, tts: next.length > 0 }, tts: next[0]?.name })
         publishStatus()
+        fillers.onTtsChanged()
         for (const p of removed) {
           if (!p.unload) continue
           unloadJobs.push(
@@ -2117,6 +2206,14 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
       effects = next ?? undefined
       followEffects()
     },
+    setFillers(next) {
+      fillers.setOptions(next)
+    },
+    setLanguage(next) {
+      if (!next.trim() || next === language) return
+      language = next
+      fillers.onLanguageChanged()
+    },
     unlockAudio,
     willSpeakReplies,
     getSpeechPosition: () => currentRun?.position(),
@@ -2124,6 +2221,7 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
   }
   publishStatus()
   followEffects()
+  fillers.warmUp()
 
   // Which modality did the user use last?
   ctx.on('signal', (signal) => {
@@ -2146,9 +2244,26 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     return { ...point, keep: Math.min(point.keep, track.spoken) }
   })
 
-  // A new turn from the keyboard makes pending speech obsolete.
+  // A new turn from the keyboard makes pending speech obsolete; conversational turns can schedule fillers.
   ctx.on('turn.status', (status) => {
-    if (status.phase === 'received' && status.signal?.modality === 'text') service.cancelSpeech()
+    if (status.phase === 'received') {
+      if (status.signal?.modality === 'text') service.cancelSpeech()
+      if (
+        status.signal?.kind === 'trigger' &&
+        (status.signal.modality === 'text' ||
+          status.signal.modality === 'transcript' ||
+          status.signal.modality === 'audio')
+      ) {
+        fillers.onTurnStart()
+      }
+    } else if (
+      status.phase === 'done' ||
+      status.phase === 'error' ||
+      status.phase === 'aborted' ||
+      status.phase === 'unmatched'
+    ) {
+      fillers.onTurnEnd(status.phase)
+    }
   })
 
   ctx.on('consent.changed', () => {
@@ -2161,10 +2276,12 @@ export async function createVoice(ctx: PluginContext, options: VoiceOptions): Pr
     const currentTts =
       (state.tts ? ttsProviders.find((p) => p.name === state.tts) : undefined) ?? (speechBusy ? preferred() : undefined)
     if (currentTts && consentBlocked(currentTts) && speechBusy) service.cancelSpeech()
+    fillers.onConsentChanged()
   })
 
   ctx.onDispose(() => {
     disposed = true
+    fillers.dispose()
     abortNoise()
     closeMonitor()
     unfollowEffects?.()
