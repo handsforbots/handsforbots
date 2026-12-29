@@ -1,6 +1,6 @@
 {
   "name": "@handsforbots/inline-actions",
-  "version": "2.0.0-alpha.15",
+  "version": "2.0.0-alpha.16",
   "description": "Plugin. Inline actions in speech for Hands for Bots: fire-and-forget actions embedded in streamed text, validated through ActionRegistry and synced word-by-word with voice and captions.",
   "keywords": [
     "handsforbots",
