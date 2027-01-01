@@ -57,7 +57,7 @@ git tag v2.0.0-alpha.3
 git push origin v2.0.0-alpha.3
 ```
 
-O workflow confere se a tag bate com a versão do `packages/core`, roda os testes, o typecheck e o build, e publica cada pacote público cuja versão ainda não está no npm, com a tag `alpha`, e depois aponta o `latest` para ela também. Rode-o à mão (Actions → Release → Run workflow) para repetir um release que falhou (versões já publicadas são puladas), para publicar sem mover o `latest`, ou como simulação. `node scripts/publish.mjs --dry-run` mostra localmente o que seria publicado.
+O workflow confere se a tag bate com a versão do `packages/core`, roda os testes, o typecheck e o build, e publica cada pacote público cuja versão ainda não está no npm, com a tag `alpha`, e depois aponta o `latest` para ela também. Para um pacote cuja versão já está no npm, ele só aponta o `latest` para essa versão quando a tag aponta para outra, então uma tag que não pôde ser movida num release é corrigida na execução seguinte. Rode-o à mão (Actions → Release → Run workflow) para repetir um release que falhou (versões já publicadas são puladas), para publicar sem mover o `latest`, ou como simulação. `node scripts/publish.mjs --dry-run` mostra localmente o que seria publicado.
 
 Configuração única, por pacote, no npm (só para pacotes que já existem):
 

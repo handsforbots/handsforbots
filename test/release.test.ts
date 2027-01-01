@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain ES module script without types
-import { plan, workspacePackages } from '../scripts/publish.mjs'
+import { plan, staleTags, workspacePackages } from '../scripts/publish.mjs'
 
 const root = join(import.meta.dirname, '..')
 
@@ -17,6 +17,21 @@ describe('release', () => {
     const todo = plan(packages, (name: string) => published.has(name)) as Pkg[]
     expect(todo.map((p) => p.manifest.name)).not.toContain('@handsforbots/core')
     expect(todo).toHaveLength(packages.length - 1)
+  })
+
+  it('moves the extra tags of already published packages only when they point elsewhere', () => {
+    const packages = [
+      { dir: 'a', manifest: { name: '@handsforbots/a', version: '0.1.2' } },
+      { dir: 'b', manifest: { name: '@handsforbots/b', version: '2.0.0' } },
+      { dir: 'c', manifest: { name: '@handsforbots/c', version: '1.0.0' } },
+    ]
+    const tags: Record<string, string | undefined> = { '@handsforbots/a': '0.1.0', '@handsforbots/b': '2.0.0' }
+    expect(staleTags(packages, ['latest'], (name: string) => tags[name])).toEqual([
+      { name: '@handsforbots/a', version: '0.1.2', tag: 'latest' },
+      // No such tag on the registry yet.
+      { name: '@handsforbots/c', version: '1.0.0', tag: 'latest' },
+    ])
+    expect(staleTags(packages, [], () => undefined)).toEqual([])
   })
 
   it('runs with OIDC permissions and the publish script', () => {
