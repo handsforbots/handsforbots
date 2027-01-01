@@ -27,7 +27,7 @@ import {
   drainSSEBlocks,
   isSSESizeLimitError,
 } from './bounded.js'
-import { stimulusErrorCode, transportRouteError } from './transport-error.js'
+import { retryAfterOf, retryHints, stimulusErrorCode, transportRouteError } from './transport-error.js'
 
 /** Anything that turns a RunAgentInput into a stream of AG-UI events (HttpAgent, in-process agents…). */
 export type AguiRunner = {
@@ -68,7 +68,7 @@ export type AguiTransportOptions = {
 }
 
 /** What H4B adds to `forwardedProps.h4b` (when `forwardedProps` is an object or absent). */
-export type AguiForwardedH4B = { turnId: string; requestId: string }
+export type AguiForwardedH4B = { turnId: string; requestId: string; retryOf?: string }
 
 /**
  * CUSTOM event names that map to H4B stimuli, so any AG-UI backend can drive
@@ -181,7 +181,7 @@ export async function* postSSE(
     signal,
   })
   if (!response.ok || !response.body) {
-    throw transportRouteError(`Agent request failed (HTTP ${response.status})`, response.status)
+    throw transportRouteError(`Agent request failed (HTTP ${response.status})`, response.status, undefined, retryAfterOf(response.headers))
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   const sse = createSSEScanState()
@@ -232,7 +232,12 @@ function parseSSEBlock(block: string): BaseEvent | undefined {
 /* -------------------------------------------------------------------------- */
 
 export async function toAguiInput(request: TurnRequest, forwardedProps?: unknown): Promise<RunAgentInput> {
-  const h4b: AguiForwardedH4B = { turnId: request.turnId, requestId: request.requestId }
+  const h4b: AguiForwardedH4B = {
+    turnId: request.turnId,
+    requestId: request.requestId,
+    // The turn repeats a failed one (`h4b.retry()`).
+    ...(request.retryOf ? { retryOf: request.retryOf } : {}),
+  }
   const plain = forwardedProps === undefined || (typeof forwardedProps === 'object' && forwardedProps !== null && !Array.isArray(forwardedProps))
   return {
     threadId: request.threadId,
@@ -508,7 +513,8 @@ export function createEventMapper(): (event: BaseEvent) => Stimulus[] {
         return [{ type: 'custom', name: event.name, value: event.value }]
       case 'RUN_ERROR': {
         const code = stimulusErrorCode(event.code)
-        return [{ type: 'error', message: 'Agent run failed', ...(code ? { code } : {}) }]
+        const hints = retryHints((event as { retryable?: unknown }).retryable, (event as { retryAfterMs?: unknown }).retryAfterMs)
+        return [{ type: 'error', message: 'Agent run failed', ...(code ? { code } : {}), ...hints }]
       }
       case 'RUN_FINISHED': {
         // Flush chunked calls/messages that never got an explicit end.

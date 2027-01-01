@@ -23,7 +23,7 @@ import {
   readBoundedText,
 } from './bounded.js'
 import { isLoopbackHost, normalizeSessionId } from './host.js'
-import { stimulusErrorCode, transportRouteError } from './transport-error.js'
+import { retryAfterOf, retryHints, stimulusErrorCode, transportRouteError } from './transport-error.js'
 
 type Headers = Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
 
@@ -162,7 +162,7 @@ export function createHttpTransport(options: HttpTransportOptions): Transport {
         } catch {
           /* ignore */
         }
-        throw transportRouteError(`Backend error (HTTP ${response.status})`, response.status, detail)
+        throw transportRouteError(`Backend error (HTTP ${response.status})`, response.status, detail, retryAfterOf(response.headers))
       }
       if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) {
         yield* streamStimuli(response.body, options.parseChunk ?? parseChunk, maxEventBytes)
@@ -258,6 +258,8 @@ export function defaultBody(request: TurnRequest, session?: string) {
     turn_id: request.turnId,
     /** Idempotency key of this request (`TurnRequest.requestId`): same on a retry, new per round and turn. */
     request_id: request.requestId,
+    /** The turn repeats a failed one (`h4b.retry()`): the `turn_id` of the original. */
+    retry_of: request.retryOf,
     message: last?.role === 'user' ? partsText(last.parts) : undefined,
     messages: toChatMessages(request.messages),
     context: contextObject(request.context),
@@ -305,8 +307,9 @@ export function parseResponse(json: any): Stimulus[] {
   if (typeof json === 'string') return json.trim() ? textMessage(json) : []
   if (Array.isArray(json)) return json.flatMap((item) => (typeof item === 'string' ? textMessage(item) : messageItem(item)))
   if (json.error) {
-    const code = stimulusErrorCode(typeof json.error === 'object' && json.error ? json.error.code : undefined)
-    return [{ type: 'error', message: 'Backend error', ...(code ? { code } : {}) }]
+    const error = typeof json.error === 'object' && json.error ? json.error : {}
+    const code = stimulusErrorCode(error.code)
+    return [{ type: 'error', message: 'Backend error', ...(code ? { code } : {}), ...retryHints(error.retryable, error.retry_after_ms) }]
   }
   if (Array.isArray(json.choices)) {
     const message = json.choices[0]?.message ?? {}
@@ -373,7 +376,7 @@ export const parseChunk: ChunkParser = (data) => {
   if (typeof data === 'string') return { text: data }
   if (data?.error) {
     const code = stimulusErrorCode(data.error.code)
-    return { stimuli: [{ type: 'error', message: 'Backend error', ...(code ? { code } : {}) }] }
+    return { stimuli: [{ type: 'error', message: 'Backend error', ...(code ? { code } : {}), ...retryHints(data.error.retryable, data.error.retry_after_ms) }] }
   }
   const delta = data?.choices?.[0]?.delta
   if (delta) {

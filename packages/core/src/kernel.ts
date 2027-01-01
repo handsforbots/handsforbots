@@ -115,6 +115,8 @@ export type H4BSnapshot = {
   input: InputOptions
   /** Who is holding the queue (`h4b.pause()`), in order; empty when it runs. */
   paused: string[]
+  /** The last transport turn failed and `h4b.retry()` would run it again (ADR 0033). */
+  retriable: boolean
 }
 
 /** The job being processed, as far as interruption and resumption need it. */
@@ -126,6 +128,52 @@ type Current = {
   /** Something came out of the turn (text, a call, a render…): it can no longer be resumed. */
   output: boolean
   resumed?: boolean
+  /** The turn repeats a failed one: the `turnId` of the original. */
+  retryOf?: string
+}
+
+/** What an error said about trying again. */
+type Failure = { message: string; code?: string; retryable?: boolean; retryAfterMs?: number }
+
+/** The last transport turn that failed, while `retry()` can still run it again (ADR 0033). */
+type FailedTurn = {
+  turnId: string
+  /** First turn of the retry chain. */
+  root: string
+  /** The trigger as it entered the turn: merged, before `signal.before`. */
+  signal: Signal
+  /** One-turn context signals its requests carried. */
+  once: Signal[]
+  /** An action that is not `readOnly` ran. */
+  wrote: boolean
+  retryable: boolean
+}
+
+/** A turn the backend ended with an `error` stimulus. */
+class TurnFailure extends Error {
+  constructor(readonly failure: Failure) {
+    super(failure.message)
+  }
+}
+
+function failureOf(error: unknown): Failure {
+  if (error instanceof TurnFailure) return error.failure
+  const raw = (error ?? {}) as { message?: unknown; retryable?: unknown; retryAfterMs?: unknown }
+  return cleanFailure({
+    message: typeof raw.message === 'string' ? raw.message : String(error),
+    retryable: raw.retryable,
+    retryAfterMs: raw.retryAfterMs,
+  })
+}
+
+function cleanFailure(raw: { message: string; code?: unknown; retryable?: unknown; retryAfterMs?: unknown }): Failure {
+  const wait = raw.retryAfterMs
+  return {
+    message: raw.message,
+    ...(typeof raw.code === 'string' && raw.code ? { code: raw.code } : {}),
+    ...(typeof raw.retryable === 'boolean' ? { retryable: raw.retryable } : {}),
+    ...(typeof wait === 'number' && Number.isFinite(wait) && wait >= 0 ? { retryAfterMs: wait } : {}),
+  }
 }
 
 /** Modalities the input policy applies to. */
@@ -141,14 +189,14 @@ type RoundState = {
   /** Rejected stimulus message ids mapped to the assistant message that received their content. */
   redirectedMessageIds: Map<string, string>
   rejectedMessageErrors: Set<string>
-  error?: string
+  failure?: Failure
 }
 
 /** Work processed one at a time, in arrival order. */
 type ActionOutcome = { result?: unknown; error?: string }
 
 type Job =
-  | { kind: 'signal'; signal: Signal }
+  | { kind: 'signal'; signal: Signal; retryOf?: string }
   | { kind: 'push'; stimuli: Iterable<Stimulus> | AsyncIterable<Stimulus>; done: () => void }
   | { kind: 'action'; name: string; args: unknown; origin: Origin; done: (outcome: ActionOutcome) => void }
 
@@ -179,6 +227,13 @@ export class H4B {
   private current?: Current
   private input: InputOptions
   private turn?: TurnStatus
+  private failed?: FailedTurn
+  /** The running turn when it repeats a failed one. */
+  private retrying?: { turnId: string; retryOf: string }
+  /** One-turn context signals the running turn sent. */
+  private spent: Signal[] = []
+  /** The running turn ran an action that is not `readOnly`. */
+  private wrote = false
   private snapshotCache?: H4BSnapshot
   private subscribers = new Set<() => void>()
   private disconnectTransport?: () => void
@@ -564,6 +619,7 @@ export class H4B {
       queued: this.queue.flatMap((job) => (job.kind === 'signal' ? [job.signal] : [])),
       input: this.input,
       paused: [...this.holds.values()],
+      retriable: this.retriable,
     }
     return this.snapshotCache
   }
@@ -638,6 +694,8 @@ export class H4B {
         this.storeContext(signal)
       }
     } else {
+      // New input closes the retry window: the failed turn stays as it is.
+      this.failed = undefined
       this.admit(signal)
     }
     return signal
@@ -700,7 +758,7 @@ export class H4B {
     const last = this.queue.at(-1)
     if (last?.kind === 'signal' && this.policyOf(last.signal) !== 'queue') {
       const merged = mergeSignals(last.signal, signal)
-      this.queue[this.queue.length - 1] = { kind: 'signal', signal: merged }
+      this.queue[this.queue.length - 1] = { ...last, signal: merged }
       this.emit('signal.merged', { signal: merged, from: [last.signal, signal], resumed: false })
       if (policy === 'interrupt' && this.interruptible()) void this.interrupt({ by: signal.modality })
       this.invalidate()
@@ -715,7 +773,7 @@ export class H4B {
       const turnId = current.turnId
       if (turnId) this.conversation.removeWhere((m) => m.turnId === turnId)
       this.controller?.abort()
-      this.queue.unshift({ kind: 'signal', signal: merged })
+      this.queue.unshift({ kind: 'signal', signal: merged, retryOf: current.retryOf })
       this.emit('signal.merged', { signal: merged, from: [current.signal, signal], resumed: true })
       this.invalidate()
       return
@@ -728,6 +786,38 @@ export class H4B {
   /** Shortcut for a text trigger. */
   send(text: string, source = 'host'): Signal {
     return this.signal({ modality: 'text', parts: [{ type: 'text', text }], source })
+  }
+
+  /** The last transport turn failed and `retry()` would run it again. */
+  get retriable(): boolean {
+    return !!this.failed && this.failed.retryable && !this.failed.wrote
+  }
+
+  /**
+   * Runs the last failed transport turn again (ADR 0033): what it left in the
+   * history goes away and its trigger is queued as a new turn, with the
+   * original `turnId` in `TurnRequest.retryOf`. No new user message is added.
+   * Returns the trigger, or `undefined` when there is nothing to retry: no
+   * failed turn, new input since, or an error with `retryable: false`. When
+   * the failed turn ran an action that is not `readOnly`, it only runs again
+   * with `force`.
+   */
+  retry(options: { force?: boolean } = {}): Signal | undefined {
+    const failed = this.failed
+    if (!failed || !failed.retryable || (failed.wrote && !options.force)) return undefined
+    this.failed = undefined
+    this.conversation.removeWhere((m) => m.turnId === failed.turnId)
+    let restored = false
+    for (const signal of failed.once) {
+      const key = signal.key ?? signal.source
+      // A newer signal under the same key wins.
+      if (this.contextSignals.has(key)) continue
+      this.contextSignals.set(key, signal)
+      restored = true
+    }
+    if (restored) this.contextChanged()
+    this.enqueue({ kind: 'signal', signal: failed.signal, retryOf: failed.root })
+    return failed.signal
   }
 
   /** Sends a trigger and resolves when its turn finishes. */
@@ -781,7 +871,10 @@ export class H4B {
       if (!signal.once) continue
       const key = signal.key ?? signal.source
       // A newer signal under the same key was not sent yet: keep it.
-      if (this.contextSignals.get(key) === signal) changed = this.contextSignals.delete(key) || changed
+      if (this.contextSignals.get(key) !== signal) continue
+      this.contextSignals.delete(key)
+      this.spent.push(signal)
+      changed = true
     }
     if (changed) this.contextChanged()
   }
@@ -1044,6 +1137,7 @@ export class H4B {
       return
     }
     this._exposures = []
+    this.failed = undefined
     this.conversation.restore(parsed)
   }
 
@@ -1056,6 +1150,7 @@ export class H4B {
   async reset(threadId?: string) {
     this.abort({ clearQueue: true })
     this._exposures = []
+    this.failed = undefined
     this.conversation.reset(threadId)
     await this.get('storage')?.clear()
     if (Object.keys(this.conversation.pluginStates).length > 0) await this.persist()
@@ -1078,9 +1173,14 @@ export class H4B {
     try {
       while (this.queue.length > 0 && this.holds.size === 0) {
         const job = this.queue.shift()!
-        this.current = { kind: job.kind, signal: job.kind === 'signal' ? job.signal : undefined, output: false }
+        this.current = {
+          kind: job.kind,
+          signal: job.kind === 'signal' ? job.signal : undefined,
+          output: false,
+          retryOf: job.kind === 'signal' ? job.retryOf : undefined,
+        }
         this.invalidate()
-        if (job.kind === 'signal') await this.runTurn(job.signal)
+        if (job.kind === 'signal') await this.runTurn(job.signal, job.retryOf)
         else if (job.kind === 'push') await this.runPush(job)
         else await this.runActionJob(job)
       }
@@ -1091,16 +1191,21 @@ export class H4B {
     }
   }
 
-  private setStatus(turnId: string, phase: TurnPhase, route?: Route, signal?: Signal, error?: string) {
-    this.turn = { turnId, phase, route, signal, error, at: Date.now() }
+  private setStatus(turnId: string, phase: TurnPhase, route?: Route, signal?: Signal, error?: string, failure?: Failure) {
+    const retryOf = this.retrying?.turnId === turnId ? this.retrying.retryOf : undefined
+    const { message: _message, ...details } = failure ?? { message: '' }
+    this.turn = { turnId, phase, route, signal, error, ...details, ...(retryOf ? { retryOf } : {}), at: Date.now() }
     this.emit('turn.status', this.turn)
     this.invalidate()
   }
 
-  private async runTurn(incoming: Signal) {
+  private async runTurn(incoming: Signal, retryOf?: string) {
     const turnId = createId('turn')
     const controller = new AbortController()
     this.controller = controller
+    this.retrying = retryOf ? { turnId, retryOf } : undefined
+    this.spent = []
+    this.wrote = false
     let route: Route | undefined
     let raw = incoming
     let signal = incoming
@@ -1151,10 +1256,22 @@ export class H4B {
       if (controller.signal.aborted) {
         this.setStatus(turnId, 'aborted', route, signal)
       } else {
-        const message = (error as Error)?.message ?? String(error)
+        const failure = failureOf(error)
+        const message = failure.message
         this.emit('error', { error, source: `turn:${route ?? 'unknown'}` })
-        this.emit('stimulus', { turnId, stimulus: { type: 'error', message } })
-        this.setStatus(turnId, 'error', route, signal, message)
+        this.emit('stimulus', { turnId, stimulus: { type: 'error', ...failure } })
+        // Input that arrived meanwhile already closed the retry window.
+        if (route === 'transport' && !this.queue.some((job) => job.kind === 'signal')) {
+          this.failed = {
+            turnId,
+            root: retryOf ?? turnId,
+            signal: raw,
+            once: this.spent,
+            wrote: this.wrote,
+            retryable: failure.retryable !== false,
+          }
+        }
+        this.setStatus(turnId, 'error', route, signal, message, failure)
       }
     } finally {
       if (this.controller === controller) this.controller = undefined
@@ -1278,6 +1395,7 @@ export class H4B {
         threadId: this.conversation.threadId,
         turnId,
         requestId: `${turnId}.${roundIndex}`,
+        ...(this.retrying?.turnId === turnId ? { retryOf: this.retrying.retryOf } : {}),
         messages: this.conversation.messages,
         context: this.context,
         actions: this.actions.describe('assistant'),
@@ -1292,7 +1410,7 @@ export class H4B {
       }
       this.closeStreaming(round)
       if (abortSignal.aborted) return
-      if (round.error) throw new Error(round.error)
+      if (round.failure) throw new TurnFailure(round.failure)
 
       const unresolved = round.pending.filter((call) => !round.resolved.has(call.id))
       if (unresolved.length === 0) return
@@ -1315,6 +1433,8 @@ export class H4B {
   ): Promise<ActionOutcome> {
     let outcome: ActionOutcome
     let toolError: string | undefined
+    // The handler ran: a refusal before it (not exposed, invalid arguments, denied) changes nothing.
+    let ran = true
     try {
       const result = await this.actions.invoke(call.name, call.args, {
         origin,
@@ -1328,11 +1448,13 @@ export class H4B {
       if (error instanceof ActionError) {
         outcome = { error: error.message }
         if (error.code === 'failed') toolError = `Action "${call.name}" failed`
+        else ran = false
       } else {
         outcome = { error: (error as Error)?.message ?? String(error) }
         toolError = `Action "${call.name}" failed`
       }
     }
+    if (ran && round.route === 'transport' && !this.actions.get(call.name)?.readOnly) this.wrote = true
     this.conversation.rememberCallId(call.id)
     this.emit('action.invoked', { name: call.name, origin, callId: call.id, ...outcome })
     this.conversation.append<ToolMessage>({
@@ -1584,7 +1706,7 @@ export class H4B {
         }
         break
       case 'error':
-        round.error = stimulus.message
+        round.failure = cleanFailure(stimulus)
         return // the turn error path emits the error stimulus
     }
     if (this.current?.turnId === turnId && stimulus.type !== 'message.start' && stimulus.type !== 'message.end') {

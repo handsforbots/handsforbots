@@ -13,8 +13,8 @@ export type ReadSignalsOptions = {
   maxDepth?: number
 }
 
-/** What `forwardedProps.h4b` carries: the turn and the request's idempotency key. */
-export type AguiRequestKeys = { turnId: string; requestId: string }
+/** What `forwardedProps.h4b` carries: the turn, the request's idempotency key and, on a retry, the turn it repeats. */
+export type AguiRequestKeys = { turnId: string; requestId: string; retryOf?: string }
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const KEY = /^[A-Za-z0-9_.:-]{1,128}$/
@@ -62,9 +62,10 @@ export function readAguiSignals<N extends string>(
 export function readAguiRequestKeys(forwardedProps: unknown): AguiRequestKeys | undefined {
   const h4b = isRecord(forwardedProps) ? forwardedProps.h4b : undefined
   if (!isRecord(h4b)) return undefined
-  const { turnId, requestId } = h4b
+  const { turnId, requestId, retryOf } = h4b
   if (typeof turnId !== 'string' || typeof requestId !== 'string' || !KEY.test(turnId) || !KEY.test(requestId)) return undefined
-  return { turnId, requestId }
+  // A malformed `retryOf` is left out: the keys still stand.
+  return { turnId, requestId, ...(typeof retryOf === 'string' && KEY.test(retryOf) ? { retryOf } : {}) }
 }
 
 function valueIn(text: string, name: string, maxChars: number, maxDepth: number): { ok: true; value: unknown } | { ok: false } {

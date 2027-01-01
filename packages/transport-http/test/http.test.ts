@@ -1,6 +1,6 @@
 import { createH4B, textOf } from '@handsforbots/core'
 import { describe, expect, it, vi } from 'vitest'
-import { http, openAICompatible, parseResponse, toChatMessages, universalLLM } from '../src/index.js'
+import { http, openAICompatible, parseChunk, parseResponse, toChatMessages, universalLLM } from '../src/index.js'
 
 type Call = { url: string; init: RequestInit; body: any }
 
@@ -245,5 +245,29 @@ describe('inline actions', () => {
         actions: [{ at: 4, name: 'wink', args: {} }],
       },
     ])
+  })
+})
+
+describe('h4b.retry() (ADR 0033)', () => {
+  it('sends retry_of in the default body and reads the wait from Retry-After', async () => {
+    const server = fakeServer((_call, index) => (index === 0 ? new Response('busy', { status: 429, headers: { 'Retry-After': '3' } }) : json({ response: 'ok' })))
+    const h4b = await createH4B({ memory: false, onError: () => {}, plugins: [http({ url: '/chat', fetch: server.fetch })] }).start()
+    const first = await h4b.ask('oi')
+    expect(first.status).toMatchObject({ phase: 'error', retryAfterMs: 3000 })
+    expect(h4b.getSnapshot().retriable).toBe(true)
+
+    const signal = h4b.retry()!
+    const status = await h4b.when('turn.status', (s) => s.signal?.id === signal.id && s.phase === 'done')
+    expect(server.calls[0]!.body.retry_of).toBeUndefined()
+    expect(server.calls[1]!.body).toMatchObject({ retry_of: first.status.turnId, turn_id: status.turnId, message: 'oi' })
+    expect(h4b.messages.filter((m) => m.role === 'user')).toHaveLength(1)
+  })
+
+  it('reads retryable and retry_after_ms from the error body', () => {
+    expect(parseResponse({ error: { code: 'budget', retryable: false, retry_after_ms: 60000 } })).toEqual([
+      { type: 'error', message: 'Backend error', code: 'budget', retryable: false, retryAfterMs: 60000 },
+    ])
+    expect(parseResponse({ error: { retryable: 'no', retry_after_ms: -1 } })).toEqual([{ type: 'error', message: 'Backend error' }])
+    expect(parseChunk({ error: { code: 'busy', retry_after_ms: 500 } })).toEqual({ stimuli: [{ type: 'error', message: 'Backend error', code: 'busy', retryAfterMs: 500 }] })
   })
 })

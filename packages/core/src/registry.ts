@@ -42,6 +42,14 @@ export type TurnStatus = {
   /** The trigger that started the turn (absent for push turns). */
   signal?: Signal
   error?: string
+  /** On `error`: the code the backend or the transport gave, if any. */
+  code?: string
+  /** On `error`: `false` when trying again will not help. */
+  retryable?: boolean
+  /** On `error`: how long to wait before trying again. */
+  retryAfterMs?: number
+  /** This turn repeats a failed one (`h4b.retry()`): the `turnId` of the original. */
+  retryOf?: string
   at: number
 }
 

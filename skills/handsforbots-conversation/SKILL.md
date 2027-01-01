@@ -21,6 +21,7 @@ Default (`whileBusy: 'interrupt'`): a typed or spoken message sent during a repl
 | One signal with its own rule | `h4b.signal({ ..., whileBusy: 'queue' })` |
 | Stop button / Escape / barge-in | `h4b.interrupt()` (the `keyboard` plugin's Escape already does) |
 | Cancel without touching the history | `h4b.abort()` |
+| "Try again" button after a failed turn | show it while `getSnapshot().retriable`; call `h4b.retry()` (never `h4b.send('try again')`) |
 
 Facts to rely on:
 
@@ -29,6 +30,7 @@ Facts to rely on:
 - `h4b.interrupt()` aborts, marks the assistant message of the running turn `interrupted: true`, cuts its text where `interrupt.before` interceptors say (default: everything shown), removes it if empty, emits `turn.interrupted`. Idle: it cuts the last reply only if an interceptor reduces `keep` (the voice plugin does, to what was spoken).
 - `h4b.interrupt({ by })` says who cut it (default `api`; `whileBusy` passes the signal's modality; the voice plugin passes `voice`).
 - Events: `signal.merged` `{ signal, from, resumed }`, `turn.interrupted` `{ turnId, messageId?, kept?, removed?, by? }`. `getSnapshot().queued` shows merged text.
+- `h4b.retry()` runs the last failed transport turn again as a new turn: the failed turn's messages leave the history, no user message is added, the request carries `retryOf` (original `turnId`), and the one-turn context it had sent goes again. It returns the trigger, or `undefined` when there is nothing to retry. New input from the person, `reset()` and a restore close the window; `push` and `runAction` do not. It does nothing after an error with `retryable: false`, and after a turn that ran an action that is not `readOnly` unless called with `{ force: true }`. `turn.status` on `error` carries `code`, `retryable`, `retryAfterMs`; a retried turn carries `retryOf`. The widget has no retry button yet.
 - The widget marks interrupted replies (class `interrupted`, trailing "…", tooltip `strings.interrupted`).
 
 Backend checklist (tell the user if their server misses any): stop the LLM call when the request is aborted (otherwise interrupting saves no tokens); use the history received on each run, never a server-side copy; accept assistant messages that end mid-text; read the one-turn context signals (ADR 0015) and say in the system prompt what they mean.

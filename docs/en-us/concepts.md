@@ -105,6 +105,27 @@ h4b.on('queue.paused', ({ paused, reasons }) => {})
 
 With `voice({ load: { whileLoading: 'hold' } })`, the voice also pauses the queue while its model downloads and replies would be spoken. If the app releases before the model is ready, the queue keeps waiting for it ([Speech](./speech.md)). With the queue paused, `busy` is `false`. Typed messages wait in the queue (`queued`), and `ask()`'s `timeout` counts the paused time ([ADR 0025](../adr/0025-pausa-da-fila.md)).
 
+### Retrying a failed turn
+
+When a turn that went to the transport ends in `error`, `h4b.retry()` runs it again. No new user message is added: what the failed turn left in the history (its user message, a partial reply, tool calls) is removed, and the same trigger is queued as a new turn. The request carries the original `turnId` in `retryOf`, so the backend can tell a repeat from new input. The context is collected again, and the one-turn context signals the failed turn had sent go along once more.
+
+```ts
+h4b.getSnapshot().retriable // true while the last transport turn failed and can run again
+const signal = h4b.retry()  // the trigger of the new turn, or undefined when there is nothing to retry
+h4b.on('turn.status', (s) => {
+  if (s.phase === 'error') console.log(s.code, s.retryable, s.retryAfterMs) // what the backend or the transport said
+  if (s.retryOf) console.log('repeats', s.retryOf)
+})
+```
+
+The window closes when the person sends new input (the failed turn then stays in the history as it is), on `reset()` and when a conversation is restored. A `push` or a `runAction` in between does not close it. Three cases are not retried:
+
+- The error said `retryable: false` (a refusal, a spent limit). `force` does not override it.
+- The failed turn ran an action that is not `readOnly`: `retriable` is `false` and only `h4b.retry({ force: true })` runs it again, because the action may run twice. Mark actions that change nothing as `readOnly`.
+- The turn did not go to the transport (direct command, capture), or it was a `push` or a `runAction`.
+
+A backend ends a turn in `error` with the `error` stimulus: `{ type: 'error', message, code?, retryable?, retryAfterMs? }`. AG-UI maps `RUN_ERROR` to it and `http` maps an `error` body ([Plugins](./plugins.md)). An error the transport throws (network, HTTP status) can be retried, and `retryAfterMs` comes from the `Retry-After` header. The retried user message gets a new `id` and keeps its `signalId`. `ask()` on the original turn has already resolved with the error: to wait for the retry, listen to `turn.status` for the signal `retry()` returns. Widgets do not show a retry button yet ([ADR 0033](../adr/0033-reenvio-do-turno-que-falhou.md)).
+
 ## Plugins and services
 
 The kernel is small; everything else is a plugin: `{ name, inject, provides, config, apply(ctx, config) }`. Plugins **provide services** under stable keys (`transport`, `storage`, `voice`, `menu`, `camera`…) and may **inject** others (they mount after their dependencies). Everything a plugin registers through `ctx` (listeners, services, actions, matchers, interceptors, effects) is undone when it is disposed, so plugins can be mounted and removed at runtime (`h4b.use(plugin)`). See [Writing plugins](./writing-plugins.md).

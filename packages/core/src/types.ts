@@ -250,7 +250,12 @@ export type Stimulus =
   | { type: 'state.patch'; patch: JsonPatchOperation[] }
   | { type: 'audio'; part: MediaPart }
   | { type: 'custom'; name: string; value: unknown }
-  | { type: 'error'; message: string; code?: string }
+  /**
+   * Ends the turn in the `error` phase. `retryable: false` says trying again
+   * will not help (a refusal, a spent limit): `h4b.retry()` then does nothing.
+   * `retryAfterMs`: how long to wait before trying again.
+   */
+  | { type: 'error'; message: string; code?: string; retryable?: boolean; retryAfterMs?: number }
 
 export type JsonPatchOperation = {
   op: 'add' | 'remove' | 'replace' | 'move' | 'copy' | 'test'
@@ -340,6 +345,12 @@ export type TurnRequest = {
    * next turn. Send it as an idempotency key.
    */
   requestId: string
+  /**
+   * Set when this turn repeats one that failed (`h4b.retry()`): the `turnId`
+   * of the original turn, the first of the chain when it was retried more
+   * than once. Lets a backend reuse an answer it produced and lost.
+   */
+  retryOf?: string
   /** Full history, including the user message of this turn. */
   messages: Message[]
   /** Context signals currently held by the kernel. */

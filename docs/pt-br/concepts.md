@@ -105,6 +105,27 @@ h4b.on('queue.paused', ({ paused, reasons }) => {})
 
 Com `voice({ load: { whileLoading: 'hold' } })`, a voz também pausa a fila enquanto o modelo baixa e as respostas seriam faladas. Se o app liberar antes de o modelo ficar pronto, a fila continua esperando por ele ([Voz](./speech.md)). Com a fila pausada, `busy` fica `false`. Mensagens digitadas esperam na fila (`queued`), e o `timeout` do `ask()` conta o tempo de pausa ([ADR 0025](../adr/0025-pausa-da-fila.md)).
 
+### Tentar de novo um turno que falhou
+
+Quando um turno que foi ao transporte termina em `error`, `h4b.retry()` o refaz. Nenhuma mensagem nova do visitante é criada: o que o turno falho deixou no histórico (a mensagem do visitante, uma resposta parcial, chamadas de ação) sai, e o mesmo gatilho entra na fila como um turno novo. A requisição leva o `turnId` original em `retryOf`, então o backend distingue uma repetição de uma entrada nova. O contexto é coletado de novo, e os sinais de contexto de um turno só que o turno falho tinha enviado vão mais uma vez.
+
+```ts
+h4b.getSnapshot().retriable // true enquanto o último turno de transporte falhou e pode ser refeito
+const sinal = h4b.retry()   // o gatilho do turno novo, ou undefined quando não há o que refazer
+h4b.on('turn.status', (s) => {
+  if (s.phase === 'error') console.log(s.code, s.retryable, s.retryAfterMs) // o que o backend ou o transporte disse
+  if (s.retryOf) console.log('repete', s.retryOf)
+})
+```
+
+A janela fecha quando a pessoa manda uma entrada nova (o turno falho então fica como está no histórico), no `reset()` e quando uma conversa é restaurada. Um `push` ou um `runAction` no meio não fecha. Três casos não são refeitos:
+
+- O erro disse `retryable: false` (uma recusa, um limite atingido). O `force` não passa por cima.
+- O turno falho executou uma ação que não é `readOnly`: `retriable` fica `false` e só `h4b.retry({ force: true })` refaz, porque a ação pode rodar duas vezes. Marque como `readOnly` as ações que não mudam nada.
+- O turno não foi ao transporte (comando direto, captura), ou era um `push` ou um `runAction`.
+
+O backend encerra um turno em `error` com o estímulo `error`: `{ type: 'error', message, code?, retryable?, retryAfterMs? }`. O AG-UI mapeia o `RUN_ERROR` para ele e o `http` mapeia um corpo com `error` ([Plugins](./plugins.md)). Um erro lançado pelo transporte (rede, status HTTP) pode ser refeito, e o `retryAfterMs` vem do header `Retry-After`. A mensagem do visitante refeita ganha um `id` novo e mantém o `signalId`. O `ask()` do turno original já resolveu com o erro: para esperar o reenvio, ouça o `turn.status` do sinal que o `retry()` devolve. Os widgets ainda não mostram um botão de tentar de novo ([ADR 0033](../adr/0033-reenvio-do-turno-que-falhou.md)).
+
 ## Plugins e serviços
 
 O kernel é pequeno; o resto é plugin: `{ name, inject, provides, config, apply(ctx, config) }`. Plugins **fornecem serviços** com chaves estáveis (`transport`, `storage`, `voice`, `menu`, `camera`…) e podem **injetar** outros (montam depois das dependências). Tudo o que um plugin registra pelo `ctx` (listeners, serviços, ações, matchers, interceptadores, efeitos) é desfeito quando ele é descartado, então plugins podem entrar e sair em runtime (`h4b.use(plugin)`). Veja [Escrevendo plugins](./writing-plugins.md).

@@ -229,3 +229,43 @@ describe('validating tool call arguments on the backend', () => {
     expect(() => validateJsonSchema(manifest.add_to_cart, { sku: 'A1', qty: 1, admin: true })).toThrow(/admin/)
   })
 })
+
+describe('h4b.retry() (ADR 0033)', () => {
+  it('sends retryOf in forwardedProps.h4b and reads it on the server', async () => {
+    const agent = runner((_input, call) => (call === 0 ? [ev(EventType.RUN_STARTED), ev(EventType.RUN_ERROR, { message: 'down', code: 'model_unavailable' })] : text('m')))
+    const h4b = await createH4B({ memory: false, onError: () => {} }).start()
+    h4b.provide('transport', createAguiTransport({ agent }))
+    const first = await h4b.ask('one')
+    expect(first.status).toMatchObject({ phase: 'error', code: 'model_unavailable' })
+    h4b.retry()
+    await waitForIdle(h4b)
+
+    const keys = agent.inputs.map((input) => readAguiRequestKeys(input.forwardedProps)!)
+    expect(keys[0]).not.toHaveProperty('retryOf')
+    expect(keys[1]).toEqual({ turnId: keys[1]!.turnId, requestId: `${keys[1]!.turnId}.0`, retryOf: first.status.turnId })
+    expect(keys[1]!.turnId).not.toBe(first.status.turnId)
+    expect(h4b.messages.filter((m) => m.role === 'user')).toHaveLength(1)
+  })
+
+  it('leaves a malformed retryOf out and keeps the keys', () => {
+    expect(readAguiRequestKeys({ h4b: { turnId: 'turn_2', requestId: 'turn_2.0', retryOf: 'bad key' } })).toEqual({ turnId: 'turn_2', requestId: 'turn_2.0' })
+    expect(readAguiRequestKeys({ h4b: { turnId: 'turn_2', requestId: 'turn_2.0', retryOf: 7 } })).toEqual({ turnId: 'turn_2', requestId: 'turn_2.0' })
+  })
+
+  it('reads retryable and retryAfterMs from RUN_ERROR and the wait from Retry-After', async () => {
+    const refused = scriptedFetch([sse([ev(EventType.RUN_STARTED), ev(EventType.RUN_ERROR, { message: 'no', code: 'budget', retryable: false, retryAfterMs: 2000 })])])
+    expect(await collect(createAguiTransport({ url: '/agent', fetch: refused.fetch }).run(request(), new AbortController().signal))).toContainEqual({
+      type: 'error',
+      message: 'Agent run failed',
+      code: 'budget',
+      retryable: false,
+      retryAfterMs: 2000,
+    })
+
+    const odd = scriptedFetch([sse([ev(EventType.RUN_ERROR, { message: 'no', retryable: 'no', retryAfterMs: -5 })])])
+    expect(await collect(createAguiTransport({ url: '/agent', fetch: odd.fetch }).run(request(), new AbortController().signal))).toContainEqual({ type: 'error', message: 'Agent run failed' })
+
+    const limited = scriptedFetch([new Response('', { status: 429, headers: { 'Retry-After': '7' } })])
+    await expect(collect(createAguiTransport({ url: '/agent', fetch: limited.fetch }).run(request(), new AbortController().signal))).rejects.toMatchObject({ status: 429, retryAfterMs: 7000 })
+  })
+})
