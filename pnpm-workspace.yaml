@@ -10,12 +10,15 @@ overrides:
   'dompurify@<3.4.17': ^3.4.17 # GHSA-cg2g-xh64-v4q7 (via @copilotkit/react-core > mermaid)
   'undici@>=7.0.0 <7.30.1': ^7.30.1 # GHSA-2m5v-pch6-74hx and related (via ai)
   'body-parser@>=2.0.0 <2.4.0': ^2.4.0 # GHSA-27r3-jxmh-p828 (via @modelcontextprotocol/sdk)
-  'hono@<4.13.16': ^4.13.16 # GHSA-46wx-v44x-9hh2 and related (via @copilotkit/react-core > @modelcontextprotocol/sdk)
+  'hono@<4.13.26': ^4.13.26 # GHSA-46wx-v44x-9hh2, GHSA-fchq-xxfc-3c5m and related (via @copilotkit/react-core > @modelcontextprotocol/sdk)
   '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6 # GHSA-qv5m-9pm6-hqp3, GHSA-jpvv-r467-5p4w (via @modelcontextprotocol/sdk)
   'qs@>=6.7.0 <6.16.1': ^6.16.1 # GHSA-6pq8-jhm2-2vcw (via express)
   'fast-uri@>=3.0.0 <3.1.9': ^3.1.9 # GHSA-w74x-v6f9-j3xg and related (via ajv)
   'ip-address@<10.7.4': ^10.7.4 # GHSA-rxp7-6hxx-x8q5 (via express-rate-limit)
   'katex@>=0.11.0 <0.18.2': ^0.18.2 # GHSA-238p-pmpm-9mq7 (via @copilotkit/react-core > streamdown)
+  'ws@>=8.0.0 <8.23.4': ^8.23.4 # GHSA-25qv-j4h4-x525, GHSA-w7p6-25gg-jppr (via @vitest/browser)
+  'ua-parser-js@>=1.0.0 <1.0.42': ^1.0.42 # GHSA-xmcr-vgrj-vxj8 (via @grafana/faro-web-sdk)
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1 # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (via @modelcontextprotocol/sdk and ai > execa)
   # No 3.x fix (via @ag-ui/proto). @a2ui/web_core@0.15.0 still calls Zod 3's
   # ZodType.prototype.describe, so that package is patched below.
   'zod@<4.6.6': ^4.6.6 # GHSA-mrhx-c7xc-m3w5
