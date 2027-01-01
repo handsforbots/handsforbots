@@ -73,6 +73,17 @@ const rest = markers.end()
 
 - A marker split across deltas (`[c` + `3]`) is held until it closes; the space before a marker is removed (`word [c3].` → `word.`).
 - Only ids in `known` become citations; other brackets (Markdown links, `[x]`) stay as text.
+- Models also write markers for sources that do not exist (`[c9]`) and broken markers (`[c]`, `[c-]`). To remove those too, pass `pattern` with the shape of your ids. A marker whose id is not in `known` but matches the pattern leaves the text and gives no citation; an id outside the pattern stays as text. Choose a shape that ordinary brackets do not match: `/^c[\d-]*$/` leaves `[sic]`, `[x]` and `[the docs](url)` alone, while `/^\w+$/` would remove them. Without `pattern`, nothing unknown is removed.
+- `onDropped({ id, at })` is called for each marker removed by `pattern` (`at` is the position in the clean text). Use it to count how often the model makes up a source, in your logs or in an OpenTelemetry counter. An error thrown by it is ignored.
+
+```ts
+const markers = inlineCitations({
+  known: retrieved.map((c) => c.id),
+  pattern: /^c[\d-]*$/,
+  onDropped: () => droppedMarkers.add(1), // your counter
+})
+```
+
 - `delimiters` changes the marker (`['【', '】']`), `id` the characters allowed in an id. `stripInlineCitations(text, options)` does the same for a whole text.
 
 ### Units

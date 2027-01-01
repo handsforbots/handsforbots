@@ -397,12 +397,32 @@ function hostMatches(host: string, pattern: string): boolean {
 /* Inline markers (for backends and transports)                               */
 /* -------------------------------------------------------------------------- */
 
+/** A copy without `g`/`y`, so `test` does not depend on `lastIndex`. */
+export const stateless = (re: RegExp): RegExp =>
+  re.global || re.sticky ? new RegExp(re.source, re.flags.replace(/[gy]/g, '')) : re
+
 export type InlineCitationsOptions = {
   /**
-   * Source ids that may be cited. A marker with another id stays in the text.
-   * Without it, every marker is taken as a citation.
+   * Source ids that may be cited. A marker with another id stays in the text,
+   * unless `pattern` says it is a citation marker. Without it, every marker
+   * is taken as a citation.
    */
   known?: Iterable<string> | ((id: string) => boolean)
+  /**
+   * The shape of this app's citation ids, such as `/^c[\d-]*$/`. With
+   * `known`, a marker whose id is not known but matches the pattern is
+   * removed from the text and gives no citation: a made-up source (`[c9]`) or
+   * a broken marker (`[c]`, `[c-]`). Ids outside the pattern stay as text, so
+   * choose one that ordinary brackets (`[sic]`, `[x]`, Markdown link labels)
+   * do not match. Without it, nothing unknown is removed.
+   */
+  pattern?: RegExp
+  /**
+   * Called for each marker removed by `pattern`, with its id and the position
+   * in the clean text where it was. For logs and metrics. Errors it throws
+   * are ignored.
+   */
+  onDropped?: (marker: InlineCitationDropped) => void
   /** Opening and closing of a marker. Default `['[', ']']`, as in `[c3]`. */
   delimiters?: [open: string, close: string]
   /** Characters an id may have. Default letters, digits, `_`, `-`, `.`, `:`. */
@@ -410,6 +430,9 @@ export type InlineCitationsOptions = {
   /** Longest id. Default 64. */
   maxIdLength?: number
 }
+
+/** A marker removed by `pattern`: its id and where it was, in UTF-16 units of the clean text. */
+export type InlineCitationDropped = { id: string; at: number }
 
 export type InlineCitationsChunk = { text: string; citations: Citation[] }
 
@@ -425,6 +448,10 @@ export type InlineCitationsChunk = { text: string; citations: Citation[] }
  * positions counted from the start of the whole text. `end()` flushes.
  * Adjacent markers (`[c1][c2]`) in one chunk become one citation with both
  * ids; renderers join citations that end at the same point anyway.
+ *
+ * With `known` and `pattern`, a marker of the app's citation shape whose id
+ * is not known is removed too, without a citation, and reported to
+ * `onDropped`.
  */
 export function inlineCitations(options: InlineCitationsOptions = {}) {
   const [open, close] = options.delimiters ?? ['[', ']']
@@ -433,20 +460,26 @@ export function inlineCitations(options: InlineCitationsOptions = {}) {
   const known = options.known
   const accepts =
     typeof known === 'function' ? known : known ? ((ids) => (id: string) => ids.has(id))(new Set(known)) : () => true
+  const pattern = options.pattern ? stateless(options.pattern) : undefined
+  const onDropped = options.onDropped
   let pending = ''
   /** Trailing spaces not sent yet: a marker may follow and remove them. Kept out of `pending` so they are never rescanned. */
   let held = ''
   let emitted = 0
 
   /** Index in `s` where a marker starting at `i` ends (exclusive), or -1, or -2 if `s` ends inside a possible marker. */
-  const markerAt = (s: string, i: number): { end: number; id: string } | -1 | -2 => {
+  const markerAt = (s: string, i: number): { end: number; id: string; cited: boolean } | -1 | -2 => {
     if (!s.startsWith(open, i)) {
       return open.startsWith(s.slice(i)) && s.length - i < open.length ? -2 : -1
     }
     let j = i + open.length
     while (j < s.length && j - i - open.length < maxId && idChar.test(s[j]!)) j++
     const id = s.slice(i + open.length, j)
-    if (s.startsWith(close, j)) return id && accepts(id) ? { end: j + close.length, id } : -1
+    if (s.startsWith(close, j)) {
+      if (!id) return -1
+      if (accepts(id)) return { end: j + close.length, id, cited: true }
+      return pattern?.test(id) ? { end: j + close.length, id, cited: false } : -1
+    }
     if (j === s.length || (close.startsWith(s.slice(j)) && s.length - j < close.length)) {
       return j - i - open.length < maxId ? -2 : -1
     }
@@ -466,7 +499,13 @@ export function inlineCitations(options: InlineCitationsOptions = {}) {
         // Drop the spaces right before the marker ("word [c3]." → "word.").
         held = ''
         const at = emitted + out.length
-        if (last && last.end === at) {
+        if (!found.cited) {
+          try {
+            onDropped?.({ id: found.id, at })
+          } catch {
+            // A reporting callback never breaks the text.
+          }
+        } else if (last && last.end === at) {
           if (!last.sourceIds.includes(found.id)) last.sourceIds.push(found.id)
         } else {
           last = { start: at, end: at, sourceIds: [found.id] }

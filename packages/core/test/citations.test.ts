@@ -481,6 +481,49 @@ describe('inline markers', () => {
     })
   })
 
+  it('removes unknown markers of the citation shape and reports them', () => {
+    const dropped: Array<{ id: string; at: number }> = []
+    const text = 'See [the docs](https://example.com) [sic] [x] one [c9]. Two [c] three [c-], four [c1].'
+    expect(
+      stripInlineCitations(text, { known: ['c1'], pattern: /^c[\d-]*$/, onDropped: (m) => dropped.push(m) }),
+    ).toEqual({
+      text: 'See [the docs](https://example.com) [sic] [x] one. Two three, four.',
+      citations: [{ start: 66, end: 66, sourceIds: ['c1'] }],
+    })
+    expect(dropped).toEqual([
+      { id: 'c9', at: 49 },
+      { id: 'c', at: 54 },
+      { id: 'c-', at: 60 },
+    ])
+  })
+
+  it('keeps unknown markers without a pattern and never calls onDropped', () => {
+    const dropped: string[] = []
+    expect(stripInlineCitations('One [c9].', { known: ['c1'], onDropped: (m) => dropped.push(m.id) }).text).toBe('One [c9].')
+    expect(dropped).toEqual([])
+  })
+
+  it('drops a dropped marker next to a cited one without adding it to the citation', () => {
+    expect(stripInlineCitations('Fact [c1][c9][c2].', { known: ['c1', 'c2'], pattern: /^c\d+$/ })).toEqual({
+      text: 'Fact.',
+      citations: [{ start: 4, end: 4, sourceIds: ['c1', 'c2'] }],
+    })
+  })
+
+  it('holds a dropped marker split across deltas and ignores a global flag and a throwing callback', () => {
+    const stream = inlineCitations({
+      known: ['c1'],
+      pattern: /^c\d+$/g,
+      onDropped: () => {
+        throw new Error('boom')
+      },
+    })
+    const out = ['A [c', '7] b [c8]', ' c [c1].'].map((d) => stream.push(d))
+    out.push(stream.end())
+    expect(out.map((o) => o.text).join('')).toBe('A b c.')
+    expect(out.flatMap((o) => o.citations)).toEqual([{ start: 5, end: 5, sourceIds: ['c1'] }])
+  })
+
   it('holds a marker split across deltas until it closes', () => {
     const stream = inlineCitations({ known: ['c3'] })
     const chunks = ['Autotrac tracks', ' trucks [', 'c', '3] and more [', 'nope] end']

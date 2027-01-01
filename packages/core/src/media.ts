@@ -1,4 +1,4 @@
-import { safeHttpUrl, type SafeSourceUrlOptions } from './citations.js'
+import { safeHttpUrl, stateless, type SafeSourceUrlOptions } from './citations.js'
 import type { MediaPart, MediaSource, Message, Part } from './types.js'
 
 const MEDIA_TYPES = new Set<MediaPart['type']>(['image', 'audio', 'video', 'file'])
@@ -99,8 +99,6 @@ export type InlineMediaOptions = {
 }
 
 export type InlineMediaChunk = { text: string; mediaIds: string[] }
-
-const stateless = (re: RegExp): RegExp => (re.global || re.sticky ? new RegExp(re.source, re.flags.replace(/[gy]/g, '')) : re)
 
 /**
  * Removes media markers such as `[m1]` from streamed text and returns the

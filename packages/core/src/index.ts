@@ -36,6 +36,7 @@ export {
   utf8OffsetToIndex,
   validCitations,
   type CitationSegment,
+  type InlineCitationDropped,
   type InlineCitationsChunk,
   type InlineCitationsOptions,
   type SafeSourceUrlOptions,

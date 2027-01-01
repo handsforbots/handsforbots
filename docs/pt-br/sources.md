@@ -73,6 +73,17 @@ const resto = marcadores.end()
 
 - Um marcador partido entre deltas (`[c` + `3]`) fica retido até fechar; o espaço antes do marcador é removido (`palavra [c3].` → `palavra.`).
 - Só ids em `known` viram citação; outros colchetes (links Markdown, `[x]`) ficam como texto.
+- O modelo também escreve marcadores de fontes que não existem (`[c9]`) e marcadores quebrados (`[c]`, `[c-]`). Para tirar esses também, passe `pattern` com o formato dos seus ids. Um marcador cujo id não está em `known` mas casa com o padrão sai do texto e não gera citação; um id fora do padrão fica como texto. Escolha um formato que colchetes comuns não casem: `/^c[\d-]*$/` não toca em `[sic]`, `[x]` nem em `[a documentação](url)`, e `/^\w+$/` removeria todos. Sem `pattern`, nada desconhecido é removido.
+- `onDropped({ id, at })` é chamado para cada marcador removido pelo `pattern` (`at` é a posição no texto limpo). Use para contar quantas vezes o modelo inventa uma fonte, nos seus logs ou num contador do OpenTelemetry. Um erro lançado por ele é ignorado.
+
+```ts
+const marcadores = inlineCitations({
+  known: trechos.map((c) => c.id),
+  pattern: /^c[\d-]*$/,
+  onDropped: () => marcadoresDescartados.add(1), // o seu contador
+})
+```
+
 - `delimiters` troca o marcador (`['【', '】']`) e `id`, os caracteres permitidos num id. `stripInlineCitations(texto, opções)` faz o mesmo com um texto inteiro.
 
 ### Unidades
