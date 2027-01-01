@@ -7,6 +7,9 @@
 // (comma-separated, e.g. `latest`) are pointed at the new version afterwards,
 // which needs "Allow npm dist-tag" in each package's settings on npmjs.com:
 // without it the version is published and a warning says which tag was not moved.
+// A version that was already on npm is not published again, but those extra
+// tags are still pointed at it when they point elsewhere, so a tag that could
+// not be moved in one release is fixed by the next run.
 //
 //   NPM_TAG=alpha NPM_ALSO_TAGS=latest node scripts/publish.mjs [--dry-run]
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -30,6 +33,25 @@ export function plan(packages, isPublished) {
   return packages.filter(({ manifest }) => !isPublished(manifest.name, manifest.version))
 }
 
+/** Extra tags to move on packages that are already published: those not pointing at the repository's version. */
+export function staleTags(packages, tags, tagOf) {
+  return packages.flatMap(({ manifest }) =>
+    tags.filter((tag) => tagOf(manifest.name, tag) !== manifest.version).map((tag) => ({ name: manifest.name, version: manifest.version, tag })),
+  )
+}
+
+const tagOnRegistry = (name, tag) => {
+  const result = spawnSync('npm', ['view', name, `dist-tags.${tag}`], { encoding: 'utf8' })
+  return result.status === 0 ? result.stdout.trim() : undefined
+}
+
+function moveTag(name, version, tag) {
+  const moved = spawnSync('npm', ['dist-tag', 'add', `${name}@${version}`, tag], { stdio: 'inherit' })
+  if (moved.status !== 0) {
+    console.log(`::warning::${name}@${version} is published, but its '${tag}' tag was not moved. Enable "Allow npm dist-tag" for the package on npmjs.com, or run: npm dist-tag add ${name}@${version} ${tag}`)
+  }
+}
+
 const onRegistry = (name, version) => {
   const result = spawnSync('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8' })
   return result.status === 0 && result.stdout.trim() === version
@@ -41,8 +63,11 @@ function main() {
   const dryRun = process.argv.includes('--dry-run')
   const all = workspacePackages()
   const todo = plan(all, onRegistry)
-  for (const { manifest } of all) {
-    if (!todo.some((p) => p.manifest.name === manifest.name)) console.log(`skip ${manifest.name}@${manifest.version} (already on npm)`)
+  const skipped = all.filter((p) => !todo.includes(p))
+  for (const { manifest } of skipped) console.log(`skip ${manifest.name}@${manifest.version} (already on npm)`)
+  for (const { name, version, tag: stale } of staleTags(skipped, alsoTags, tagOnRegistry)) {
+    console.log(`${name}@${version} is on npm but '${stale}' points elsewhere${dryRun ? '' : ': moving it'}`)
+    if (!dryRun) moveTag(name, version, stale)
   }
   if (todo.length === 0) return console.log('Nothing to publish.')
   const out = mkdtempSync(join(tmpdir(), 'h4b-publish-'))
@@ -53,12 +78,7 @@ function main() {
     console.log(`npm ${args.join(' ')}`)
     execFileSync('npm', args, { stdio: 'inherit' })
     if (dryRun) continue
-    for (const extra of alsoTags) {
-      const moved = spawnSync('npm', ['dist-tag', 'add', `${manifest.name}@${manifest.version}`, extra], { stdio: 'inherit' })
-      if (moved.status !== 0) {
-        console.log(`::warning::${manifest.name}@${manifest.version} is published, but its '${extra}' tag was not moved. Enable "Allow npm dist-tag" for the package on npmjs.com, or run: npm dist-tag add ${manifest.name}@${manifest.version} ${extra}`)
-      }
-    }
+    for (const extra of alsoTags) moveTag(manifest.name, manifest.version, extra)
   }
 }
 
